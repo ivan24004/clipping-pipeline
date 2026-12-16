@@ -423,25 +423,41 @@ export function createApp({
       return respondErr(400, 'Account label is required');
     }
 
-    let credentials = req.body.credentials;
-    if (!credentials || typeof credentials !== 'object') {
-      const refreshToken = String(req.body.refresh_token || '').trim();
-      const accessToken = String(req.body.access_token || '').trim();
-      if (platform === 'youtube') {
-        if (!refreshToken) return respondErr(400, 'refresh_token is required for YouTube accounts');
-        credentials = { refresh_token: refreshToken, access_token: accessToken || null };
-      } else {
-        if (!accessToken || !platformUid) {
-          return respondErr(400, 'access_token and platform_uid (ig_user_id) are required for Instagram accounts');
-        }
-        credentials = { access_token: accessToken, ig_user_id: platformUid };
+    const rawCreds = req.body.credentials && typeof req.body.credentials === 'object' && !Array.isArray(req.body.credentials)
+      ? req.body.credentials
+      : null;
+
+    let credentials;
+    let resolvedPlatformUid = platformUid;
+    if (platform === 'youtube') {
+      const refreshToken = String(rawCreds?.refresh_token ?? req.body.refresh_token ?? '').trim();
+      const accessToken = String(rawCreds?.access_token ?? req.body.access_token ?? '').trim();
+      if (!refreshToken) {
+        return respondErr(400, 'refresh_token is required for YouTube accounts');
       }
+      credentials = {
+        ...(rawCreds || {}),
+        refresh_token: refreshToken,
+        access_token: accessToken || null,
+      };
+    } else {
+      const accessToken = String(rawCreds?.access_token ?? req.body.access_token ?? '').trim();
+      const igUserId = String(rawCreds?.ig_user_id ?? platformUid ?? '').trim();
+      if (!accessToken || !igUserId) {
+        return respondErr(400, 'access_token and platform_uid (ig_user_id) are required for Instagram accounts');
+      }
+      resolvedPlatformUid = resolvedPlatformUid || igUserId;
+      credentials = {
+        ...(rawCreds || {}),
+        access_token: accessToken,
+        ig_user_id: igUserId,
+      };
     }
 
     try {
       const account = createAccount(
         db,
-        { platform, label, platformUid, credentials, tokenExpiry, status: 'active' },
+        { platform, label, platformUid: resolvedPlatformUid, credentials, tokenExpiry, status: 'active' },
         config.masterKey
       );
       if (jsonMode) return res.status(201).json({ account });

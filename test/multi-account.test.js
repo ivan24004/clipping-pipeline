@@ -486,7 +486,22 @@ test('Express OAuth flows, /accounts management UI, and upload form account pick
     assert.equal(ytJob.account_id, ytAcc.id);
     assert.equal(igJob.account_id, igAcc.id);
 
-    // 7. Delete account via API
+    // 7. Reject incomplete JSON credentials on /api/accounts
+    const badYtRes = await fetch(`${baseUrl}/api/accounts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ platform: 'youtube', label: 'Incomplete YT', credentials: {} }),
+    });
+    assert.equal(badYtRes.status, 400);
+
+    const badIgRes = await fetch(`${baseUrl}/api/accounts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ platform: 'instagram', label: 'Incomplete IG', credentials: { access_token: 'tok' } }),
+    });
+    assert.equal(badIgRes.status, 400);
+
+    // 8. Delete account via API
     const delRes = await fetch(`${baseUrl}/api/accounts/${ytAcc.id}`, { method: 'DELETE' });
     assert.equal(delRes.status, 200);
     assert.equal((await (await fetch(`${baseUrl}/api/accounts`)).json()).accounts.length, 1);

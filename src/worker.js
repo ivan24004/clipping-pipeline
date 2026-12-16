@@ -44,9 +44,12 @@ export async function resolveCredentials(db, job, config, {
     if (job.platform === 'youtube') {
       let accessToken = creds.access_token || undefined;
       let refreshToken = creds.refresh_token;
+      if (!refreshToken) {
+        throw new Error(`YouTube account #${account.id} (${account.label}) is missing refresh_token`);
+      }
 
       // Refresh YouTube access tokens on demand when missing or near expiry
-      if (refreshToken && (!accessToken || needsAccessTokenRefresh(account.token_expiry))) {
+      if (!accessToken || needsAccessTokenRefresh(account.token_expiry)) {
         const refreshed = await refreshYouTubeAccessTokenImpl({
           refreshToken,
           config,
@@ -80,9 +83,14 @@ export async function resolveCredentials(db, job, config, {
     }
 
     if (job.platform === 'instagram') {
+      const accessToken = creds.access_token;
+      const igUserId = creds.ig_user_id || account.platform_uid;
+      if (!accessToken || !igUserId) {
+        throw new Error(`Instagram account #${account.id} (${account.label}) is missing access_token or ig_user_id`);
+      }
       return {
-        accessToken: creds.access_token,
-        igUserId: creds.ig_user_id || account.platform_uid,
+        accessToken,
+        igUserId,
       };
     }
   }
