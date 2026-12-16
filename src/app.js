@@ -83,17 +83,29 @@ function renderNav(active) {
   </nav>`;
 }
 
-function renderAccountOptions(accounts, fallbackLabel) {
+function renderAccountOptions(accounts, fallbackLabel, includeEnvFallback = false) {
   if (accounts.length === 0) {
     return `<option value="">${escapeHtml(fallbackLabel)}</option>`;
   }
-  return accounts.map((acc) => {
+  const saved = accounts.map((acc) => {
     const suffix = acc.status !== 'active' ? ` [${acc.status}]` : '';
     return `<option value="${acc.id}">${escapeHtml(acc.label)}${escapeHtml(suffix)}</option>`;
-  }).join('');
+  });
+  if (includeEnvFallback) {
+    saved.push(`<option value="">${escapeHtml(fallbackLabel)}</option>`);
+  }
+  return saved.join('');
 }
 
-function renderIndexPage({ jobs, youtubeAccounts, instagramAccounts, message, error }) {
+function renderIndexPage({
+  jobs,
+  youtubeAccounts,
+  instagramAccounts,
+  hasEnvYouTube,
+  hasEnvInstagram,
+  message,
+  error,
+}) {
   const rows = jobs.length === 0
     ? '<tr><td colspan="8" class="muted">No upload jobs yet.</td></tr>'
     : jobs.map((job) => {
@@ -148,7 +160,7 @@ function renderIndexPage({ jobs, youtubeAccounts, instagramAccounts, message, er
         <label class="check"><input type="checkbox" name="platforms" value="youtube" checked /> YouTube Shorts</label>
         <label for="youtube_account_id">YouTube account</label>
         <select id="youtube_account_id" name="youtube_account_id">
-          ${renderAccountOptions(youtubeAccounts, 'Default (.env credentials)')}
+          ${renderAccountOptions(youtubeAccounts, 'Default (.env credentials)', hasEnvYouTube)}
         </select>
         ${youtubeAccounts.length === 0 ? '<p class="muted" style="font-size:0.85rem">No YouTube accounts saved — <a href="/accounts">connect one</a>.</p>' : ''}
       </div>
@@ -157,7 +169,7 @@ function renderIndexPage({ jobs, youtubeAccounts, instagramAccounts, message, er
         <label class="check"><input type="checkbox" name="platforms" value="instagram" checked /> Instagram Reels</label>
         <label for="instagram_account_id">Instagram account</label>
         <select id="instagram_account_id" name="instagram_account_id">
-          ${renderAccountOptions(instagramAccounts, 'Default (.env credentials)')}
+          ${renderAccountOptions(instagramAccounts, 'Default (.env credentials)', hasEnvInstagram)}
         </select>
         ${instagramAccounts.length === 0 ? '<p class="muted" style="font-size:0.85rem">No Instagram accounts saved — <a href="/accounts">connect one</a>.</p>' : ''}
       </div>
@@ -320,6 +332,8 @@ export function createApp({
       jobs,
       youtubeAccounts,
       instagramAccounts,
+      hasEnvYouTube: Boolean(config.youtube.refreshToken),
+      hasEnvInstagram: Boolean(config.instagram.accessToken && config.instagram.userId),
       message: req.query.msg ? String(req.query.msg) : '',
       error: req.query.err ? String(req.query.err) : '',
     }));

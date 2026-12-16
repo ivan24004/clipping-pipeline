@@ -44,6 +44,7 @@ function makeTempConfig() {
       YOUTUBE_CLIENT_ID: 'yt-client',
       YOUTUBE_CLIENT_SECRET: 'yt-secret',
       YOUTUBE_REDIRECT_URI: 'http://localhost:3000/auth/youtube/callback',
+      YOUTUBE_REFRESH_TOKEN: 'legacy-yt-rt',
       IG_APP_ID: 'ig-app-id',
       IG_APP_SECRET: 'ig-app-secret',
       IG_REDIRECT_URI: 'http://localhost:3000/auth/instagram/callback',
@@ -458,12 +459,13 @@ test('Express OAuth flows, /accounts management UI, and upload form account pick
     assert.match(accPageHtml, /My YT/);
     assert.match(accPageHtml, /@brand_reels/);
 
-    // 5. Upload form shows per-platform account pickers
+    // 5. Upload form shows per-platform account pickers (and keeps configured .env default selectable)
     const uploadFormHtml = await (await fetch(`${baseUrl}/`)).text();
     assert.match(uploadFormHtml, /name="youtube_account_id"/);
     assert.match(uploadFormHtml, /name="instagram_account_id"/);
     assert.match(uploadFormHtml, /My YT/);
     assert.match(uploadFormHtml, /@brand_reels/);
+    assert.match(uploadFormHtml, /Default \(\.env credentials\)/);
 
     // 6. Upload with selected account IDs stores account_id FK on jobs
     const form = new FormData();
