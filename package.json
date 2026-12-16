@@ -1,0 +1,21 @@
+{
+  "name": "clipping-pipeline",
+  "version": "1.0.0",
+  "description": "Self-hosted local video uploader for YouTube Shorts and Instagram Reels",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "worker": "node src/worker.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.7.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "googleapis": "^144.0.0",
+    "multer": "^2.5.0"
+  }
+}
