@@ -4,9 +4,9 @@ Self-hosted Node.js web app that accepts a local video upload, normalizes it wit
 
 ## Architecture
 
-- **Express server (`src/server.js`, `src/app.js`)**: Minimal HTML upload form streaming multipart uploads directly to `./uploads/`, JSON job API (`/api/jobs`), and a `/processed/:filename` endpoint serving normalized MP4s for Instagram Graph API ingestion.
-- **SQLite (`src/db.js`, `better-sqlite3`)**: Stores per-platform upload jobs (`jobs`) and OAuth tokens (`oauth_tokens`). Each selected platform gets its own job row so a YouTube failure never blocks Instagram (and vice versa).
-- **Worker (`src/worker.js`)**: Polls pending jobs, normalizes each uploaded video once into `./processed/<upload_id>.mp4` via `ffmpeg`, uploads independently per platform, and retries failed jobs with exponential backoff.
+- **Express server (`src/server.js`, `src/app.js`)**: Minimal HTML upload form with per-platform account pickers streaming multipart uploads directly to `./uploads/`, an `/accounts` management page, OAuth2 consent/callback endpoints (`/auth/youtube/*`, `/auth/instagram/*`), JSON APIs (`/api/jobs`, `/api/accounts`), and a `/processed/:filename` endpoint serving normalized MP4s for Instagram Graph API ingestion.
+- **SQLite (`src/db.js`, `better-sqlite3`)**: Stores multi-account records (`accounts`, with AES-256-GCM encrypted `credentials` blobs via `src/crypto.js` and `UNIQUE(platform, label)`) and per-platform upload jobs (`jobs` with `account_id` foreign key). Each selected platform gets its own job row so a YouTube failure never blocks Instagram (and vice versa).
+- **Worker (`src/worker.js`, `src/tokenRefresh.js`)**: Polls pending jobs, normalizes each uploaded video once into `./processed/<upload_id>.mp4` via `ffmpeg`, decrypts the selected account's credentials (refreshing YouTube access tokens on demand), uploads independently per platform with exponential backoff retries, and runs a daily background task refreshing tokens expiring within 7 days (including Instagram 60-day long-lived token `fb_exchange_token` refresh).
 
 ## Prerequisites
 
@@ -18,11 +18,15 @@ Self-hosted Node.js web app that accepts a local video upload, normalizes it wit
 
 ```bash
 cp .env.example .env
-# Edit .env with your YouTube and Instagram credentials + PUBLIC_BASE_URL
+# Generate a 32-byte MASTER_KEY for encrypting stored account credentials:
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+# Edit .env with MASTER_KEY, YouTube/Instagram OAuth app credentials, and PUBLIC_BASE_URL
 npm install
 npm start        # terminal 1: Express server on http://127.0.0.1:3000
-npm run worker   # terminal 2: Background normalization & upload worker
+npm run worker   # terminal 2: Background normalization, upload & daily token refresh worker
 ```
+
+Open `http://127.0.0.1:3000/accounts` to connect one or more YouTube and Instagram accounts via OAuth (or add existing tokens manually), then pick target accounts per platform on `http://127.0.0.1:3000/`.
 
 Run tests:
 

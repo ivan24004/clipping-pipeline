@@ -10,12 +10,92 @@ import {
   markJobCompleted,
   recordJobFailure,
   getOAuthToken,
+  getAccountWithCredentials,
+  updateAccountCredentials,
 } from './db.js';
 import { normalizeVideo } from './ffmpeg.js';
+import { refreshYouTubeAccessToken } from './oauth.js';
+import { startTokenRefreshScheduler } from './tokenRefresh.js';
 import { uploadToYouTube } from './uploaders/youtube.js';
 import { uploadToInstagram } from './uploaders/instagram.js';
 
-export function resolveCredentials(db, job, config) {
+function needsAccessTokenRefresh(tokenExpiry, bufferMs = 5 * 60 * 1000) {
+  if (!tokenExpiry) return true;
+  const iso = tokenExpiry.includes('T') ? tokenExpiry : `${tokenExpiry.replace(' ', 'T')}Z`;
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return true;
+  return ts <= Date.now() + bufferMs;
+}
+
+export async function resolveCredentials(db, job, config, {
+  refreshYouTubeAccessTokenImpl = refreshYouTubeAccessToken,
+  googleLib,
+} = {}) {
+  if (job.account_id != null) {
+    const account = getAccountWithCredentials(db, job.account_id, config.masterKey);
+    if (!account) {
+      throw new Error(`Account #${job.account_id} not found`);
+    }
+    if (account.platform !== job.platform) {
+      throw new Error(`Account #${job.account_id} belongs to ${account.platform}, not ${job.platform}`);
+    }
+
+    const creds = account.credentials || {};
+    if (job.platform === 'youtube') {
+      let accessToken = creds.access_token || undefined;
+      let refreshToken = creds.refresh_token;
+      if (!refreshToken) {
+        throw new Error(`YouTube account #${account.id} (${account.label}) is missing refresh_token`);
+      }
+
+      // Refresh YouTube access tokens on demand when missing or near expiry
+      if (!accessToken || needsAccessTokenRefresh(account.token_expiry)) {
+        const refreshed = await refreshYouTubeAccessTokenImpl({
+          refreshToken,
+          config,
+          googleLib,
+        });
+        accessToken = refreshed.accessToken;
+        refreshToken = refreshed.refreshToken;
+        updateAccountCredentials(
+          db,
+          account.id,
+          {
+            credentials: {
+              ...creds,
+              access_token: accessToken,
+              refresh_token: refreshToken,
+            },
+            tokenExpiry: refreshed.tokenExpiry,
+            status: 'active',
+          },
+          config.masterKey
+        );
+      }
+
+      return {
+        clientId: config.youtube.clientId,
+        clientSecret: config.youtube.clientSecret,
+        redirectUri: config.youtube.redirectUri,
+        refreshToken,
+        accessToken,
+      };
+    }
+
+    if (job.platform === 'instagram') {
+      const accessToken = creds.access_token;
+      const igUserId = creds.ig_user_id || account.platform_uid;
+      if (!accessToken || !igUserId) {
+        throw new Error(`Instagram account #${account.id} (${account.label}) is missing access_token or ig_user_id`);
+      }
+      return {
+        accessToken,
+        igUserId,
+      };
+    }
+  }
+
+  // Fallback for legacy single-account jobs without account_id
   const stored = getOAuthToken(db, job.platform);
   if (job.platform === 'youtube') {
     return {
@@ -41,6 +121,8 @@ export async function processNextJob({
   normalizeVideoImpl = normalizeVideo,
   uploadToYouTubeImpl = uploadToYouTube,
   uploadToInstagramImpl = uploadToInstagram,
+  refreshYouTubeAccessTokenImpl = refreshYouTubeAccessToken,
+  googleLib,
   logger = console,
 }) {
   const job = claimNextDueJob(db);
@@ -61,7 +143,10 @@ export async function processNextJob({
     setProcessedPathForUpload(db, job.upload_id, processedPath);
 
     markJobUploading(db, job.id);
-    const credentials = resolveCredentials(db, job, config);
+    const credentials = await resolveCredentials(db, job, config, {
+      refreshYouTubeAccessTokenImpl,
+      googleLib,
+    });
 
     let result;
     if (job.platform === 'youtube') {
@@ -102,7 +187,13 @@ export async function processNextJob({
   }
 }
 
-export function startWorker({ db, config, logger = console, ...deps }) {
+export function startWorker({
+  db,
+  config,
+  logger = console,
+  enableTokenRefresh = true,
+  ...deps
+}) {
   fs.mkdirSync(config.uploadsDir, { recursive: true });
   fs.mkdirSync(config.processedDir, { recursive: true });
 
@@ -125,11 +216,17 @@ export function startWorker({ db, config, logger = console, ...deps }) {
   const timer = setInterval(tick, config.workerPollIntervalMs);
   tick();
 
+  const tokenRefresher = enableTokenRefresh
+    ? startTokenRefreshScheduler({ db, config, logger, ...deps })
+    : null;
+
   return {
     tick,
+    tokenRefresher,
     stop() {
       stopped = true;
       clearInterval(timer);
+      tokenRefresher?.stop();
     },
   };
 }
@@ -138,7 +235,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const config = loadConfig();
   const db = openDb(config.dbPath);
   const worker = startWorker({ db, config });
-  console.log(`[worker] started (polling every ${config.workerPollIntervalMs}ms)`);
+  console.log(`[worker] started (polling every ${config.workerPollIntervalMs}ms; token refresh every ${config.tokenRefreshIntervalMs}ms)`);
 
   const shutdown = () => {
     worker.stop();
