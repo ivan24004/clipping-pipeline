@@ -247,6 +247,26 @@ export function getOAuthToken(db, platform) {
 
 // --- Multi-account helpers ---
 
+export function normalizeTokenExpiry(raw) {
+  if (raw === null || raw === undefined) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+
+  let candidate = trimmed;
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(candidate)) {
+    candidate = `${candidate.replace(' ', 'T')}Z`;
+  } else {
+    // Expand compact UTC offsets like +0800 / -0500 to +08:00 / -05:00
+    candidate = candidate.replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
+  }
+
+  const ts = Date.parse(candidate);
+  if (Number.isNaN(ts)) {
+    throw new Error(`Invalid token_expiry timestamp: "${trimmed}"`);
+  }
+  return new Date(ts).toISOString().replace('T', ' ').slice(0, 19);
+}
+
 export function createAccount(db, {
   platform,
   label,
@@ -255,11 +275,12 @@ export function createAccount(db, {
   tokenExpiry = null,
   status = 'active',
 }, masterKey) {
+  const normalizedExpiry = normalizeTokenExpiry(tokenExpiry);
   const encrypted = encryptJson(credentials, masterKey);
   const result = db.prepare(`
     INSERT INTO accounts (platform, label, platform_uid, credentials, token_expiry, status)
     VALUES (?, ?, ?, ?, ?, ?)
-  `).run(platform, label.trim(), platformUid, encrypted, tokenExpiry, status);
+  `).run(platform, label.trim(), platformUid, encrypted, normalizedExpiry, status);
 
   return getAccountSummary(db, Number(result.lastInsertRowid));
 }
@@ -284,6 +305,7 @@ export function upsertAccount(db, {
     );
   }
 
+  const normalizedExpiry = normalizeTokenExpiry(tokenExpiry);
   const encrypted = encryptJson(credentials, masterKey);
   db.prepare(`
     INSERT INTO accounts (platform, label, platform_uid, credentials, token_expiry, status)
@@ -293,7 +315,7 @@ export function upsertAccount(db, {
       credentials = excluded.credentials,
       token_expiry = excluded.token_expiry,
       status = excluded.status
-  `).run(platform, trimmedLabel, platformUid, encrypted, tokenExpiry, status);
+  `).run(platform, trimmedLabel, platformUid, encrypted, normalizedExpiry, status);
 
   return db.prepare(`
     SELECT id, platform, label, platform_uid, token_expiry, status, created_at
@@ -341,6 +363,7 @@ export function updateAccountCredentials(db, id, {
   status = 'active',
   platformUid,
 }, masterKey) {
+  const normalizedExpiry = normalizeTokenExpiry(tokenExpiry);
   const encrypted = encryptJson(credentials, masterKey);
   db.prepare(`
     UPDATE accounts
@@ -349,7 +372,7 @@ export function updateAccountCredentials(db, id, {
         status = ?,
         platform_uid = COALESCE(?, platform_uid)
     WHERE id = ?
-  `).run(encrypted, tokenExpiry ?? null, status, platformUid ?? null, id);
+  `).run(encrypted, normalizedExpiry, status, platformUid ?? null, id);
   return getAccountSummary(db, id);
 }
 

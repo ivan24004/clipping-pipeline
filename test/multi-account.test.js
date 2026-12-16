@@ -173,14 +173,15 @@ test('daily token refresh updates IG long-lived & YT tokens expiring within 7 da
   try {
     const now = new Date('2026-06-01T00:00:00Z');
 
-    // IG expiring in 3 days -> should refresh via fb_exchange_token
+    // IG expiring in 3 days with compact UTC offset -> normalized to UTC and refreshed via fb_exchange_token
     const igExpiring = createAccount(db, {
       platform: 'instagram',
       label: '@soon',
       platformUid: '178414_soon',
       credentials: { access_token: 'old_ig_token', ig_user_id: '178414_soon' },
-      tokenExpiry: '2026-06-04 00:00:00',
+      tokenExpiry: '2026-06-04T08:00:00+0800',
     }, TEST_KEY_HEX);
+    assert.equal(igExpiring.token_expiry, '2026-06-04 00:00:00');
 
     // IG expiring in 45 days -> should NOT refresh
     const igFresh = createAccount(db, {
@@ -502,6 +503,18 @@ test('Express OAuth flows, /accounts management UI, and upload form account pick
       body: JSON.stringify({ platform: 'instagram', label: 'Incomplete IG', credentials: { access_token: 'tok' } }),
     });
     assert.equal(badIgRes.status, 400);
+
+    const badExpiryRes = await fetch(`${baseUrl}/api/accounts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        platform: 'youtube',
+        label: 'Bad Expiry YT',
+        credentials: { refresh_token: 'rt_ok' },
+        token_expiry: 'not-a-timestamp',
+      }),
+    });
+    assert.equal(badExpiryRes.status, 400);
 
     // 8. Delete account via API
     const delRes = await fetch(`${baseUrl}/api/accounts/${ytAcc.id}`, { method: 'DELETE' });
