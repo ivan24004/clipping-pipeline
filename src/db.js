@@ -347,8 +347,22 @@ export function updateAccountStatus(db, id, status) {
 }
 
 export function deleteAccount(db, id) {
-  const result = db.prepare('DELETE FROM accounts WHERE id = ?').run(id);
-  return result.changes > 0;
+  const tx = db.transaction((accountId) => {
+    db.prepare(`
+      UPDATE jobs
+      SET status = 'failed',
+          error = 'Target account was removed',
+          next_retry_at = NULL,
+          updated_at = datetime('now')
+      WHERE account_id = ?
+        AND status IN ('pending', 'processing', 'uploading')
+    `).run(accountId);
+
+    const result = db.prepare('DELETE FROM accounts WHERE id = ?').run(accountId);
+    return result.changes > 0;
+  });
+
+  return tx(id);
 }
 
 export function listAccountsExpiringWithin(db, windowDays = 7, now = new Date()) {

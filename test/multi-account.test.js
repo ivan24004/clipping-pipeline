@@ -136,7 +136,10 @@ test('accounts table enforces UNIQUE(platform, label), encrypts credentials, and
     assert.equal(getJob(db, igJobId).account_id, ig1.id);
 
     assert.equal(deleteAccount(db, yt1.id), true);
-    assert.equal(getJob(db, ytJobId).account_id, null);
+    const removedJob = getJob(db, ytJobId);
+    assert.equal(removedJob.account_id, null);
+    assert.equal(removedJob.status, 'failed');
+    assert.match(removedJob.error, /Target account was removed/);
   } finally {
     db.close();
   }
