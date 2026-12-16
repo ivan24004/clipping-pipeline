@@ -15,6 +15,7 @@ import {
 import {
   openDb,
   createAccount,
+  upsertAccount,
   listAccounts,
   getAccountWithCredentials,
   deleteAccount,
@@ -99,7 +100,7 @@ test('accounts table enforces UNIQUE(platform, label), encrypts credentials, and
       tokenExpiry: '2026-12-30 00:00:00',
     }, TEST_KEY_HEX);
 
-    // Duplicate (platform, label) rejected
+    // Duplicate (platform, label) rejected by createAccount
     assert.throws(() => {
       createAccount(db, {
         platform: 'youtube',
@@ -107,6 +108,26 @@ test('accounts table enforces UNIQUE(platform, label), encrypts credentials, and
         credentials: { refresh_token: 'dup' },
       }, TEST_KEY_HEX);
     }, /UNIQUE constraint failed/);
+
+    // upsertAccount rejects rebinding an existing label to a different platform_uid
+    assert.throws(() => {
+      upsertAccount(db, {
+        platform: 'youtube',
+        label: 'Main',
+        platformUid: 'UC_DIFFERENT',
+        credentials: { refresh_token: 'other_rt' },
+      }, TEST_KEY_HEX);
+    }, /already bound to a different youtube account/);
+
+    // upsertAccount allows refreshing credentials for the same platform_uid
+    const refreshedYt = upsertAccount(db, {
+      platform: 'youtube',
+      label: 'Main',
+      platformUid: 'UC_111',
+      credentials: { refresh_token: 'yt_rt_1' },
+      tokenExpiry: '2026-12-31 00:00:00',
+    }, TEST_KEY_HEX);
+    assert.equal(refreshedYt.id, yt1.id);
 
     // Raw DB column is encrypted
     const rawRow = db.prepare('SELECT credentials FROM accounts WHERE id = ?').get(yt1.id);

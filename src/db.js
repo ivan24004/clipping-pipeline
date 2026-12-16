@@ -272,6 +272,18 @@ export function upsertAccount(db, {
   tokenExpiry = null,
   status = 'active',
 }, masterKey) {
+  const trimmedLabel = label.trim();
+  const existing = db.prepare(`
+    SELECT id, platform_uid FROM accounts
+    WHERE platform = ? AND label = ?
+  `).get(platform, trimmedLabel);
+
+  if (existing && existing.platform_uid && platformUid && existing.platform_uid !== platformUid) {
+    throw new Error(
+      `Account label "${trimmedLabel}" is already bound to a different ${platform} account (${existing.platform_uid}); choose a different label or remove the existing account first`
+    );
+  }
+
   const encrypted = encryptJson(credentials, masterKey);
   db.prepare(`
     INSERT INTO accounts (platform, label, platform_uid, credentials, token_expiry, status)
@@ -281,13 +293,13 @@ export function upsertAccount(db, {
       credentials = excluded.credentials,
       token_expiry = excluded.token_expiry,
       status = excluded.status
-  `).run(platform, label.trim(), platformUid, encrypted, tokenExpiry, status);
+  `).run(platform, trimmedLabel, platformUid, encrypted, tokenExpiry, status);
 
   return db.prepare(`
     SELECT id, platform, label, platform_uid, token_expiry, status, created_at
     FROM accounts
     WHERE platform = ? AND label = ?
-  `).get(platform, label.trim());
+  `).get(platform, trimmedLabel);
 }
 
 export function listAccounts(db, { platform } = {}) {
