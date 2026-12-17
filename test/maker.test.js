@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { captionWords, findSection, locatePhrase, quotedLines } from '../src/maker/match.js';
 import { findSong, searchClips } from '../src/maker/sources.js';
-import { buildRenderArgs, layoutText } from '../src/maker/render.js';
+import { buildRenderArgs, layoutText, renderReel } from '../src/maker/render.js';
 import { loadIdeas, makeReel } from '../src/maker/make.js';
 import { createUsageTracker } from '../src/agents/llm.js';
 
@@ -175,5 +175,25 @@ test('idea ids must be safe file names and unique', () => {
   assert.throws(() => loadIdeas(file), /Duplicate idea id "a"/);
   write([]);
   assert.throws(() => loadIdeas(file), /has no ideas/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('renderReel runs ffmpeg in the work folder without breaking relative paths', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'render-'));
+  const calls = [];
+  const exec = async (cmd, args, opts) => {
+    calls.push({ cmd, args, opts });
+    fs.writeFileSync(args.at(-1), 'video');
+  };
+  const base = { overlayText: 'Hi there', workDir: path.join(dir, 'work'), start: 0, end: 5, mode: 'clip_audio', source: { hasAudio: true }, exec };
+  const out = path.join(dir, 'a.mp4');
+  await renderReel({ ...base, outputPath: out, videoPath: 'rel/source.mp4', ffmpeg: './bin/ffmpeg', fontFile: 'fonts/x.ttf' });
+  assert.equal(calls[0].cmd, path.resolve('bin/ffmpeg'));
+  assert.equal(calls[0].opts.cwd, path.join(dir, 'work'));
+  assert.ok(calls[0].args.includes(path.resolve('rel/source.mp4')));
+  assert.ok(calls[0].args.join(' ').includes(`fontfile='${path.resolve('fonts/x.ttf')}'`));
+  assert.equal(fs.readFileSync(out, 'utf8'), 'video');
+  await renderReel({ ...base, outputPath: out, videoPath: '/abs/source.mp4', ffmpeg: 'ffmpeg', fontFile: null });
+  assert.equal(calls[1].cmd, 'ffmpeg');
   fs.rmSync(dir, { recursive: true, force: true });
 });

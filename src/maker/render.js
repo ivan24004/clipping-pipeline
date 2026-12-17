@@ -102,7 +102,9 @@ export async function renderReel({ overlayText, workDir, outputPath, ffmpeg = 'f
   // Encode to a temporary file so a cancelled or failed redo keeps the previous video.
   const tmpPath = path.join(path.resolve(workDir), 'render.mp4');
   const abs = (p) => (p ? path.resolve(p) : p);
-  await exec(ffmpeg, buildRenderArgs({ ...rest, videoPath: abs(rest.videoPath), musicPath: abs(rest.musicPath), outputPath: tmpPath, textFiles, fontSize, fontFile }), { cwd: workDir });
+  // A bare command name is looked up on PATH; one given as a relative path is relative to where the tool was started.
+  const bin = /[\\/]/.test(ffmpeg) ? path.resolve(ffmpeg) : ffmpeg;
+  await exec(bin, buildRenderArgs({ ...rest, videoPath: abs(rest.videoPath), musicPath: abs(rest.musicPath), outputPath: tmpPath, textFiles, fontSize, fontFile: abs(fontFile) }), { cwd: workDir });
   fs.renameSync(tmpPath, outputPath);
   return outputPath;
 }
