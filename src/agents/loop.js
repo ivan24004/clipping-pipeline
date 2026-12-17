@@ -60,7 +60,7 @@ export async function runIdeaLoop({ llm, tracker, niche, options = {}, outDir = 
     shortlist.push(...top);
     feedback = {
       guidance,
-      top: top.map((t) => ({ id: t.id, overlayText: t.overlayText, clip: t.clip.source, viralProbability: t.evaluation.viralProbability, comment: t.evaluation.comment })),
+      top: top.map((t) => ({ id: t.id, overlayText: t.overlayText, clip: t.clip, music: t.music, viralProbability: t.evaluation.viralProbability, comment: t.evaluation.comment })),
     };
     const record = { round, ideas, top, guidance };
     rounds.push(record);
