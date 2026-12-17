@@ -57,7 +57,7 @@ export function buildRenderArgs({ videoPath, musicPath = null, outputPath, start
   // The text sits just above the clip, or over its top when the clip fills the frame.
   const textTop = Math.max(SAFE_TOP, Math.round(fgTop - textFiles.length * lineH - 40));
   const font = fontFile ? `fontfile='${esc(fontFile)}'` : 'font=Sans';
-  const draw = textFiles.map((f, i) => `drawtext=${font}:textfile='${esc(f)}':fontsize=${fontSize}:fontcolor=white:borderw=5:bordercolor=black:x=(w-text_w)/2:y=${textTop + i * lineH}`);
+  const draw = textFiles.map((f, i) => `drawtext=${font}:textfile='${esc(f)}':expansion=none:fontsize=${fontSize}:fontcolor=white:borderw=5:bordercolor=black:x=(w-text_w)/2:y=${textTop + i * lineH}`);
   const video = [
     `[0:v]fps=30,split[bgsrc][fgsrc]`,
     `[bgsrc]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=20:4,eq=brightness=-0.2[bg]`,

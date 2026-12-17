@@ -78,7 +78,7 @@ test('render arguments follow the audio mode and text layout', () => {
   assert.deepEqual(clipOnly.slice(0, 7), ['-y', '-ss', '5', '-t', '10', '-i', 'in.mp4']);
   assert.ok(!clipOnly.includes('song.m4a'));
   // 16:9 clip is 608px tall, centered; one 88px text line sits 40px above it. Paths are escaped.
-  assert.match(graph(clipOnly), /drawtext=fontfile='\/f.ttf':textfile='\/w\/it\\'s\\:0.txt':fontsize=68.*:y=528\[v\]/);
+  assert.match(graph(clipOnly), /drawtext=fontfile='\/f.ttf':textfile='\/w\/it\\'s\\:0.txt':expansion=none:fontsize=68.*:y=528\[v\]/);
   assert.match(graph(clipOnly), /\[0:a\]aresample=44100,afade=t=out:st=9.50:d=0.5\[a\]$/);
 
   const musicOnly = graph(buildRenderArgs({ ...base, mode: 'music_only', musicPath: 'song.m4a' }));
