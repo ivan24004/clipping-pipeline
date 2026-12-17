@@ -251,6 +251,7 @@ test('GIF libraries: results are parsed and the pick must name the show', () => 
   assert.equal(pickGif(results.slice(0, 2), clipInfo), null);
   assert.equal(pickGif(results, { source: 'The Simpsons Movie', searchQuery: 'Homer Simpson bushes' }), null);
   assert.equal(pickGif(results, { source: 'Up', searchQuery: 'Homer Simpson bushes' }), null);
+  assert.ok(pickGif([{ url: 'u', text: 'Pokémon Detective Pikachu', width: 640, duration: 3 }], { source: 'Pokémon Detective Pikachu', searchQuery: 'Pikachu coffee' }));
   assert.deepEqual(parseTenor('<html></html>'), []);
 
   const giphy = String.raw`{\"slug\":\"the-simpsons-homer-abc123\",\"images\":{\"original_mp4\":{\"height\":\"348\",\"width\":\"480\",\"mp4_size\":\"1\",\"mp4\":\"https://media.giphy.com/media/abc123/giphy.mp4\"}}}`;

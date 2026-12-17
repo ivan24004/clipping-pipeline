@@ -9,8 +9,9 @@ const MIN_GIF_WIDTH = 300;
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
 const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'into', 'scene', 'clip', 'original', 'meme', 'gif']);
 
-const tokens = (s) => String(s).normalize('NFKD').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w));
-const slug = (s) => String(s).normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const plain = (s) => String(s).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+const tokens = (s) => plain(s).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w));
+const slug = (s) => plain(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 async function getText(url, fetchImpl) {
   const res = await fetchImpl(url, { headers: { 'user-agent': UA } });
@@ -46,7 +47,7 @@ export function parseGiphy(html) {
 // The GIF that shares the most words with the idea's search, provided it names the show or film in full.
 // A title too short to check ("Up") is left to YouTube.
 export function pickGif(results, clip) {
-  const squash = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const squash = (s) => plain(s).replace(/[^a-z0-9]+/g, '');
   const sourceWords = tokens(clip.source);
   const queryWords = [...new Set(tokens(clip.searchQuery).map((w) => w.replace(/s$/, '')))];
   if (!sourceWords.length) return null;
