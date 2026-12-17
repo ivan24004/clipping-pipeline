@@ -228,6 +228,10 @@ test('subtitles come from the timed captions and text is kept inside the side ma
   assert.deepEqual(subtitleLines(caps, 10.7, 15).map((l) => [l.start, l.text]), [[0, 'Inconceivable'], [1.3, 'you keep using that word']]);
   // Segments without their own timings are spread over the event instead of collapsing onto its start.
   const styled = { events: [{ tStartMs: 0, dDurationMs: 4000, segs: [{ utf8: 'first wrapped line of the caption' }, { utf8: '\n' }, { utf8: 'second wrapped line of it' }] }] };
+  // An offset on the first segment is kept, so its words are not shown before they are spoken.
+  const late = { events: [{ tStartMs: 0, dDurationMs: 6000, segs: [{ utf8: 'late line', tOffsetMs: 4000 }] }] };
+  assert.deepEqual(subtitleLines(late, 0, 3), []);
+  assert.equal(subtitleLines(late, 0, 6)[0].start, 4);
   assert.equal(subtitleLines(styled, 0, 5).map((l) => l.text).join(' '), 'first wrapped line of the caption second wrapped line of it');
   assert.equal(MAX_TEXT_WIDTH, 972);
   assert.equal(fitFontSize(68, 'w:900 h:60'), 68);

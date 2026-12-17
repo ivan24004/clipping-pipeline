@@ -105,7 +105,7 @@ export function subtitleLines(json3, start, end, { maxChars = 30, maxSeconds = 3
     const evEnd = evStart + (ev.dDurationMs || 0) / 1000;
     let segs = (ev.segs || []).filter((seg) => (seg.utf8 || '').trim());
     // Segments without their own timings (styled or wrapped captions) are spread over the whole event.
-    if (!segs.slice(1).some((seg) => seg.tOffsetMs)) segs = segs.length ? [{ utf8: segs.map((seg) => seg.utf8).join(' ') }] : [];
+    if (!segs.slice(1).some((seg) => seg.tOffsetMs)) segs = segs.length ? [{ utf8: segs.map((seg) => seg.utf8).join(' '), tOffsetMs: segs[0].tOffsetMs }] : [];
     segs.forEach((seg, i) => {
       const t = evStart + (seg.tOffsetMs || 0) / 1000;
       const next = segs[i + 1] ? evStart + (segs[i + 1].tOffsetMs || 0) / 1000 : evEnd;
@@ -117,7 +117,7 @@ export function subtitleLines(json3, start, end, { maxChars = 30, maxSeconds = 3
   words.sort((a, b) => a.t - b.t);
   const spoken = words.filter((x, i) => (i === 0 || x.w !== words[i - 1].w || x.t - words[i - 1].t > 0.05) && x.t < end)
     // A word already being spoken when the section starts is kept.
-    .filter((x) => Math.min(x.end, x.t + 1) > start + 0.1)
+    .filter((x) => x.t >= start || Math.min(x.end, x.t + 1) > start + 0.1)
     .map((x) => ({ ...x, t: Math.max(x.t, start) }));
   const lines = [];
   for (const word of spoken) {
