@@ -45,6 +45,7 @@ try {
     finalK: int(values.final, 'final'),
     webSearch: values['web-search'] || llmConfig.webSearch || undefined,
   }).filter(([, v]) => v !== undefined));
+  if (options.webSearch && !values['dry-run'] && llmConfig.provider !== 'openai') throw new Error('Web search is only supported with LLM_PROVIDER=openai');
   const outDir = path.resolve(values.out || path.join('data', 'idea-runs', `${niche.id}-${new Date().toISOString().replace(/[:.]/g, '-')}`));
 
   const result = await runIdeaLoop({ llm, tracker, niche, options, outDir, log: console.log });
