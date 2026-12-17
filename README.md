@@ -121,3 +121,49 @@ Copy `src/agents/niches/boardgames.json` to a new file and edit `id`, `name`, `t
 
 - Clips and songs come from the model's memory and are not checked; models can cite scenes that do not exist. Confirm each clip before editing.
 - Reusing movie, TV, and stream footage and commercial music can trigger copyright claims; check rights for each clip and track.
+
+## Reel Maker
+
+`npm run make` turns the ideas in an `ideas.json` into finished 1080x1920 MP4s without using a model:
+
+1. **Find the clip:** searches YouTube for the idea's `searchQuery` (through `yt-dlp`) and keeps results under 10 minutes.
+2. **Find the section:** downloads each result's English captions and looks for the lines quoted in the idea's start and end cues. A video of 25 seconds or less is used whole when no line matches.
+3. **Find the song:** looks up the track and artist in the iTunes Search API and uses its 30-second preview.
+4. **Edit:** `ffmpeg` trims the section (3 to 20 seconds), centers it over a blurred copy of itself, writes the on-screen text above it, and applies the idea's audio mode (song only, clip sound only, or song under the clip sound).
+
+```bash
+npm run make -- --ideas data/idea-runs/<run>/ideas.json                 # every idea
+npm run make -- --ideas data/idea-runs/<run>/ideas.json --idea idea-04  # one idea
+```
+
+Videos go to `videos/` next to `ideas.json`, with `manifest.json` and `report.md` listing, per idea, the source video, the section used, the song, and a status:
+
+- `rendered`: both cues were matched in the captions.
+- `needs review`: a video was made, but the section or song was a fallback (the note says which).
+- `failed`: no usable video or section; the candidates that were tried are listed.
+
+Clips are looked for in this order, with no API keys:
+
+- **Music-only ideas:** a Tenor GIF, then a Giphy GIF (looped to 12 seconds), then YouTube. The GIF must name the show or film in its tags, and the Reel is marked `needs_review` because nothing checks it is the right moment.
+- **Ideas where the clip's sound is heard:** a [clip.cafe](https://clip.cafe) clip of the same title whose subtitles contain a quoted line of three or more words, then YouTube.
+
+Tenor, Giphy and clip.cafe are read from their public pages, so a change to those pages makes the maker fall back to YouTube.
+
+If YouTube answers downloads with "Sign in to confirm you're not a bot", set `YT_COOKIES_FILE` to a cookies.txt file exported from a browser signed in to YouTube. The file is a login credential and automated downloads can get the account banned, so use a throwaway account and keep the file outside the repository.
+
+Each Reel is a vertical 1080x1920 video with the clip centered in its own shape (as wide as the Reel, or narrower for tall clips), on a blurred copy of itself. All text stays at least 5% away from the left and right edges; a line that is too wide is shrunk to fit.
+
+When the clip's own sound is heard, subtitles are drawn from the video's timed YouTube captions, at no token cost. A video without captions is still used, but the Reel is marked `needs_review` with a note.
+
+For `music_over_clip` ideas the generator sets `audio.musicVolume` (10-100): the song's level as a percentage of the dialogue's, lower the more talking there is (default 35). Override it for one idea with `--music-volume <5-100>`.
+
+Fix a single idea by hand with `--url <youtube url>` or `--file <video>`, `--start <seconds> --end <seconds>`, and `--music <audio file>`.
+
+`--model-fallback` asks the model (`MAKER_LLM_MODEL`, default `LLM_MODEL`) to place the section from the timed transcript when no quoted line matches, at roughly 1,000 to 3,000 tokens per idea. It is off by default.
+
+Requires `yt-dlp`, `ffmpeg` and `ffprobe` (`pip install -U yt-dlp`). The finished MP4 can be uploaded through the web UI like any other video.
+
+### Caveats
+
+- Nothing checks that the video found is the scene the idea meant; watch every Reel before posting.
+- Downloading from YouTube is subject to YouTube's terms of service, and film, TV and music are copyrighted. The song is baked into the file, so platforms may mute or remove the Reel. Clearing rights is your responsibility.

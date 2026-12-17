@@ -16,7 +16,7 @@ export function createMockLlm() {
             source: `Mock Movie ${n}`, type: 'movie', season: null, episode: null, episodeTitle: null,
             startCue: 'Placeholder line', endCue: 'Placeholder reaction', description: 'Placeholder character says the line', searchQuery: `mock movie ${n} placeholder line scene`,
           },
-          audio: { mode, music: mode === 'clip_audio' ? null : { track: 'Mock Song', artist: 'Mock Artist', version: 'original' } },
+          audio: { mode, music: mode === 'clip_audio' ? null : { track: 'Mock Song', artist: 'Mock Artist', version: 'original' }, musicVolume: mode === 'music_over_clip' ? 30 : null },
           caption: `Mock caption ${n}`,
           whyItWorks: 'Mock reason.',
         };

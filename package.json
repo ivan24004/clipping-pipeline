@@ -10,7 +10,8 @@
     "start": "node src/server.js",
     "worker": "node src/worker.js",
     "test": "node --test test/*.test.js",
-    "ideas": "node src/agents/cli.js"
+    "ideas": "node src/agents/cli.js",
+    "make": "node src/maker/cli.js"
   },
   "dependencies": {
     "better-sqlite3": "^11.7.0",
