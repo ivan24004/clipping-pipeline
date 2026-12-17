@@ -121,3 +121,34 @@ Copy `src/agents/niches/boardgames.json` to a new file and edit `id`, `name`, `t
 
 - Clips and songs come from the model's memory and are not checked; models can cite scenes that do not exist. Confirm each clip before editing.
 - Reusing movie, TV, and stream footage and commercial music can trigger copyright claims; check rights for each clip and track.
+
+## Reel Maker
+
+`npm run make` turns the ideas in an `ideas.json` into finished 1080x1920 MP4s without using a model:
+
+1. **Find the clip:** searches YouTube for the idea's `searchQuery` (through `yt-dlp`) and keeps results under 10 minutes.
+2. **Find the section:** downloads each result's English captions and looks for the lines quoted in the idea's start and end cues. A video of 25 seconds or less is used whole when no line matches.
+3. **Find the song:** looks up the track and artist in the iTunes Search API and uses its 30-second preview.
+4. **Edit:** `ffmpeg` trims the section (3 to 20 seconds), centers it over a blurred copy of itself, writes the on-screen text above it, and applies the idea's audio mode (song only, clip sound only, or song under the clip sound).
+
+```bash
+npm run make -- --ideas data/idea-runs/<run>/ideas.json                 # every idea
+npm run make -- --ideas data/idea-runs/<run>/ideas.json --idea idea-04  # one idea
+```
+
+Videos go to `videos/` next to `ideas.json`, with `manifest.json` and `report.md` listing, per idea, the source video, the section used, the song, and a status:
+
+- `rendered`: both cues were matched in the captions.
+- `needs review`: a video was made, but the section or song was a fallback (the note says which).
+- `failed`: no usable video or section; the candidates that were tried are listed.
+
+Fix a single idea by hand with `--url <youtube url>` or `--file <video>`, `--start <seconds> --end <seconds>`, and `--music <audio file>`.
+
+`--model-fallback` asks the model (`MAKER_LLM_MODEL`, default `LLM_MODEL`) to place the section from the timed transcript when no quoted line matches, at roughly 1,000 to 3,000 tokens per idea. It is off by default.
+
+Requires `yt-dlp`, `ffmpeg` and `ffprobe` (`pip install -U yt-dlp`). The finished MP4 can be uploaded through the web UI like any other video.
+
+### Caveats
+
+- Nothing checks that the video found is the scene the idea meant; watch every Reel before posting.
+- Downloading from YouTube is subject to YouTube's terms of service, and film, TV and music are copyrighted. The song is baked into the file, so platforms may mute or remove the Reel. Clearing rights is your responsibility.

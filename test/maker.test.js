@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { captionWords, findSection, locatePhrase, quotedLines } from '../src/maker/match.js';
+import { findSong, searchClips } from '../src/maker/sources.js';
+import { buildRenderArgs, layoutText } from '../src/maker/render.js';
+import { makeReel } from '../src/maker/make.js';
+import { createUsageTracker } from '../src/agents/llm.js';
+
+// One caption event per line, with a word every 0.5s.
+const captions = (lines) => ({
+  events: lines.map(([start, text]) => ({
+    tStartMs: start * 1000,
+    dDurationMs: text.split(' ').length * 500,
+    segs: text.split(' ').map((w, i) => ({ utf8: `${i ? ' ' : ''}${w}`, tOffsetMs: i * 500 })),
+  })),
+});
+const scene = captions([[2, 'he did not fall'], [10, 'Inconceivable'], [12, 'you keep using that word'], [15, "I do not think it means what you think it means"], [40, 'unrelated later line']]);
+const clip = {
+  startCue: 'Vizzini exclaims “Inconceivable!” after the climb.',
+  endCue: 'Inigo finishes saying, “I do not think it means what you think it means.”',
+  description: 'd', searchQuery: 'princess bride inconceivable',
+};
+
+test('captions are matched to the quoted lines in the cues', () => {
+  const words = captionWords(scene);
+  assert.deepEqual(words[0], { t: 2, end: 2.5, w: 'he' });
+  assert.deepEqual(quotedLines(clip.startCue), ['Inconceivable!']);
+  // A single short word would match anywhere, so it is not used as a cue.
+  assert.deepEqual(quotedLines('Michael screams “No!”'), []);
+  assert.deepEqual(quotedLines('He looks around.'), []);
+
+  // Tolerates a missing caption word; refuses a mostly different line.
+  assert.equal(locatePhrase(words, 'You keep on using that word').start, 12);
+  assert.equal(locatePhrase(words, 'you keep losing every game'), null);
+  assert.equal(locatePhrase(words, 'unrelated later line', { from: 41 }), null);
+
+  assert.deepEqual(findSection({ words, clip, duration: 60 }), { start: 9.6, end: 21.1, method: 'both_cues' });
+  assert.deepEqual(findSection({ words, clip: { ...clip, endCue: 'He walks off.' }, duration: 60 }), { start: 9.6, end: 22, method: 'start_cue' });
+  assert.deepEqual(findSection({ words, clip: { ...clip, startCue: 'They stand on the cliff.' }, duration: 60 }), { start: 9.1, end: 21.1, method: 'end_cue' });
+  // An end cue far from the start is not the same scene: fall back to a fixed length.
+  assert.equal(findSection({ words, clip: { ...clip, endCue: 'Someone says “unrelated later line”' }, duration: 60 }).method, 'start_cue');
+  const silent = { ...clip, startCue: 'He looks around.', endCue: 'He shrugs.' };
+  assert.deepEqual(findSection({ words, clip: silent, duration: 18 }), { start: 0, end: 18, method: 'whole_video' });
+  assert.equal(findSection({ words, clip: silent, duration: 60 }), null);
+  // Sections never run past the video or over 20 seconds.
+  assert.deepEqual(findSection({ words, clip, duration: 16 }), { start: 9.6, end: 16, method: 'both_cues' });
+});
+
+test('search keeps short videos and song lookup prefers the plain original', async () => {
+  const exec = async (cmd, args) => {
+    assert.equal(args.at(-1), 'ytsearch5:some query');
+    return [{ id: 'a', title: 'Full episode', duration: 1300 }, { id: 'b', title: 'Scene', duration: 40, channel: 'c' }, { id: 'live', title: 'Live' }].map((v) => JSON.stringify(v)).join('\n');
+  };
+  assert.deepEqual(await searchClips('some query', { exec }), [{ id: 'b', url: 'https://www.youtube.com/watch?v=b', title: 'Scene', channel: 'c', duration: 40 }]);
+
+  const results = [
+    { trackName: 'Espresso (On Vacation Version)', artistName: 'Sabrina Carpenter', previewUrl: 'v' },
+    { trackName: 'Espresso', artistName: 'Someone Else', previewUrl: 'x' },
+    { trackName: 'Espresso', artistName: 'Sabrina Carpenter', previewUrl: 'o' },
+  ];
+  const fetchImpl = async () => new Response(JSON.stringify({ results }));
+  const song = { track: 'Espresso', artist: 'Sabrina Carpenter' };
+  assert.equal((await findSong({ ...song, version: 'original' }, { fetchImpl })).previewUrl, 'o');
+  assert.equal((await findSong({ ...song, version: 'On Vacation Version' }, { fetchImpl })).previewUrl, 'v');
+  assert.equal(await findSong({ track: 'Nope', artist: 'Nobody' }, { fetchImpl }), null);
+});
+
+test('render arguments follow the audio mode and text layout', () => {
+  assert.deepEqual(layoutText('When someone suggests Monopoly at 11pm'), { fontSize: 68, lines: ['When someone suggests', 'Monopoly at 11pm'] });
+  assert.equal(layoutText('word '.repeat(30)).fontSize, 46);
+
+  const base = { videoPath: 'in.mp4', outputPath: 'out.mp4', start: 5, end: 15, source: { width: 1920, height: 1080, hasAudio: true }, textFiles: ['/w/it\'s:0.txt'], fontSize: 68, fontFile: '/f.ttf' };
+  const graph = (args) => args[args.indexOf('-filter_complex') + 1];
+  const clipOnly = buildRenderArgs({ ...base, mode: 'clip_audio', musicPath: 'song.m4a' });
+  assert.deepEqual(clipOnly.slice(0, 7), ['-y', '-ss', '5', '-t', '10', '-i', 'in.mp4']);
+  assert.ok(!clipOnly.includes('song.m4a'));
+  // 16:9 clip is 608px tall, centered; one 88px text line sits 40px above it. Paths are escaped.
+  assert.match(graph(clipOnly), /drawtext=fontfile='\/f.ttf':textfile='\/w\/it\\'s\\:0.txt':fontsize=68.*:y=528\[v\]/);
+  assert.match(graph(clipOnly), /\[0:a\]aresample=44100,afade=t=out:st=9.50:d=0.5\[a\]$/);
+
+  const musicOnly = graph(buildRenderArgs({ ...base, mode: 'music_only', musicPath: 'song.m4a' }));
+  assert.match(musicOnly, /\[1:a\]aresample=44100,afade/);
+  assert.ok(!musicOnly.includes('[0:a]'));
+  assert.match(graph(buildRenderArgs({ ...base, mode: 'music_over_clip', musicPath: 'song.m4a' })), /\[0:a\].*\[1:a\]aresample=44100,volume=0.35\[ma\];\[ca\]\[ma\]amix=inputs=2:duration=first/);
+  // A silent source with no song still gets an audio track, and a vertical source keeps the text in the safe area.
+  const silent = buildRenderArgs({ ...base, mode: 'clip_audio', source: { width: 1080, height: 1920, hasAudio: false } });
+  assert.ok(silent.includes('anullsrc=r=44100:cl=stereo'));
+  assert.match(graph(silent), /:y=250\[v\]/);
+});
+
+const idea = (audio) => ({ id: 'idea-01', overlayText: 'text', caption: 'cap', clip, audio });
+function fakes({ videos, caps = {}, song = { track: 'S', artist: 'A', previewUrl: 'http://p', url: 'http://s' } }) {
+  const rendered = [];
+  return {
+    rendered,
+    sources: {
+      MAX_VIDEO_SECONDS: 600,
+      searchClips: async () => videos,
+      fetchCaptions: async (url) => caps[url] || null,
+      downloadVideo: async (url) => `/dl/${url}.mp4`,
+      findSong: async () => song,
+      downloadFile: async () => '/dl/music.m4a',
+    },
+    probe: async () => ({ width: 1920, height: 1080, duration: 60, hasAudio: true }),
+    render: async (args) => {
+      rendered.push(args);
+      return args.outputPath;
+    },
+  };
+}
+
+test('makeReel picks the candidate whose captions match and records what it used', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'maker-'));
+  const videos = [{ url: 'wrong', title: 'Wrong', channel: 'c', duration: 60 }, { url: 'right', title: 'Right', channel: 'c', duration: 60 }];
+  const music = { track: 'S', artist: 'A', version: 'original' };
+
+  const f = fakes({ videos, caps: { wrong: captions([[1, 'nothing relevant here']]), right: scene } });
+  const entry = await makeReel({ idea: idea({ mode: 'music_over_clip', music }), outDir, ...f });
+  assert.equal(entry.status, 'rendered');
+  assert.deepEqual(entry.clip, { url: 'right', title: 'Right', channel: 'c', start: 9.6, end: 21.1, method: 'both_cues' });
+  assert.deepEqual(entry.music, { track: 'S', artist: 'A', url: 'http://s' });
+  assert.equal(entry.output, path.join(outDir, 'idea-01.mp4'));
+  assert.deepEqual([f.rendered[0].videoPath, f.rendered[0].musicPath, f.rendered[0].mode], ['/dl/right.mp4', '/dl/music.m4a', 'music_over_clip']);
+
+  // Song not found: the clip's own sound is used and the Reel is flagged.
+  const noSong = fakes({ videos, caps: { right: scene }, song: null });
+  const flagged = await makeReel({ idea: idea({ mode: 'music_only', music }), outDir, ...noSong });
+  assert.equal(flagged.status, 'needs_review');
+  assert.match(flagged.notes[0], /Song not found: S by A/);
+  assert.equal(noSong.rendered[0].mode, 'clip_audio');
+
+  // No caption match and no short video: nothing is rendered and the candidates are listed.
+  const none = fakes({ videos });
+  const failed = await makeReel({ idea: idea({ mode: 'clip_audio', music: null }), outDir, ...none });
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.candidates.length, 2);
+  assert.equal(none.rendered.length, 0);
+
+  // Manual override skips the search.
+  const manual = fakes({ videos: [] });
+  const fixed = await makeReel({ idea: idea({ mode: 'clip_audio', music: null }), outDir, override: { url: 'mine', start: 30, end: 38 }, ...manual });
+  assert.equal(fixed.status, 'rendered');
+  assert.deepEqual([fixed.clip.url, fixed.clip.start, fixed.clip.end, fixed.clip.method], ['mine', 30, 38, 'manual']);
+
+  // Opt-in model fallback places the section from the transcript, or leaves the idea failed when it says not found.
+  const reply = (body) => ({ complete: async () => ({ text: JSON.stringify(body), usage: { inputTokens: 900, outputTokens: 20 } }) });
+  const withModel = fakes({ videos, caps: { wrong: captions([[1, 'nothing relevant here']]) } });
+  const tracker = createUsageTracker();
+  const placed = await makeReel({ idea: idea({ mode: 'clip_audio', music: null }), outDir, llm: reply({ found: true, startSeconds: 20, endSeconds: 29 }), tracker, ...withModel });
+  assert.equal(placed.status, 'needs_review');
+  assert.deepEqual([placed.clip.start, placed.clip.end, placed.clip.method], [20, 29, 'model']);
+  assert.equal(tracker.summary().calls, 1);
+  const notFound = await makeReel({ idea: idea({ mode: 'clip_audio', music: null }), outDir, llm: reply({ found: false, startSeconds: 0, endSeconds: 0 }), ...fakes({ videos, caps: { wrong: captions([[1, 'nothing relevant here']]) } }) });
+  assert.equal(notFound.status, 'failed');
+  fs.rmSync(outDir, { recursive: true, force: true });
+});
