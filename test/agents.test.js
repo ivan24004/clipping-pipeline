@@ -6,7 +6,7 @@ import path from 'node:path';
 import { BudgetExceededError, createLlmClient, createUsageTracker, loadLlmConfig, parseJsonResponse } from '../src/agents/llm.js';
 import { createMockLlm } from '../src/agents/mockLlm.js';
 import { loadNiche, normalizeNiche } from '../src/agents/niche.js';
-import { generateIdeas } from '../src/agents/generator.js';
+import { generateIdeas, ideaKey } from '../src/agents/generator.js';
 import { evaluateRound } from '../src/agents/evaluator.js';
 import { runIdeaLoop } from '../src/agents/loop.js';
 
@@ -71,6 +71,9 @@ test('generator keeps non-Latin overlay text', async () => {
   };
   const ideas = await generateIdeas({ llm, niche: loadNiche('boardgames'), round: 1, count: 2 });
   assert.equal(ideas.length, 2);
+  // Combining marks stay part of the word, and NFC/NFD spellings of the same text match.
+  assert.notEqual(ideaKey({ overlayText: 'कि' }), ideaKey({ overlayText: 'की' }));
+  assert.equal(ideaKey({ overlayText: 'caf\u00e9' }), ideaKey({ overlayText: 'cafe\u0301' }));
 });
 
 test('evaluator ignores unknown and duplicate ids, clamps scores, and retries on bad JSON', async () => {
