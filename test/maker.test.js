@@ -199,5 +199,7 @@ test('renderReel runs ffmpeg in the work folder without breaking relative paths'
   assert.equal(fs.readFileSync(out, 'utf8'), 'video');
   await renderReel({ ...base, outputPath: out, videoPath: '/abs/source.mp4', ffmpeg: 'ffmpeg', fontFile: null });
   assert.equal(calls[1].cmd, 'ffmpeg');
+  await renderReel({ ...base, outputPath: out, videoPath: '/abs/source.mp4', fontFile: path.join(dir, 'missing.ttf') });
+  assert.ok(calls[2].args.join(' ').includes('drawtext=font=Sans'));
   fs.rmSync(dir, { recursive: true, force: true });
 });

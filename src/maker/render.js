@@ -104,7 +104,8 @@ export async function renderReel({ overlayText, workDir, outputPath, ffmpeg = 'f
   const abs = (p) => (p ? path.resolve(p) : p);
   // The font is copied next to the text files for the same reason.
   let font = null;
-  if (fontFile) {
+  // A font file that does not exist falls back to the system font, as ffmpeg itself does.
+  if (fontFile && fs.existsSync(fontFile)) {
     font = `font${path.extname(fontFile).replace(/[^.A-Za-z0-9]/g, '')}`;
     fs.copyFileSync(fontFile, path.join(workDir, font));
   }
