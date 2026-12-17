@@ -249,6 +249,8 @@ test('GIF libraries: results are parsed and the pick must name the show', () => 
   // The unrelated and the too-small results are skipped; more matching words beat an earlier position.
   assert.equal(pickGif(results, clipInfo).url, 'https://media.tenor.com/homer-hedge.mp4');
   assert.equal(pickGif(results.slice(0, 2), clipInfo), null);
+  assert.equal(pickGif(results, { source: 'The Simpsons Movie', searchQuery: 'Homer Simpson bushes' }), null);
+  assert.equal(pickGif(results, { source: 'Up', searchQuery: 'Homer Simpson bushes' }), null);
   assert.deepEqual(parseTenor('<html></html>'), []);
 
   const giphy = String.raw`{\"slug\":\"the-simpsons-homer-abc123\",\"images\":{\"original_mp4\":{\"height\":\"348\",\"width\":\"480\",\"mp4_size\":\"1\",\"mp4\":\"https://media.giphy.com/media/abc123/giphy.mp4\"}}}`;

@@ -43,16 +43,18 @@ export function parseGiphy(html) {
   return out;
 }
 
-// The GIF that shares the most words with the idea's search, provided it names the show or film.
+// The GIF that shares the most words with the idea's search, provided it names the show or film in full.
+// A title too short to check ("Up") is left to YouTube.
 export function pickGif(results, clip) {
   const squash = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '');
   const sourceWords = tokens(clip.source);
   const queryWords = [...new Set(tokens(clip.searchQuery).map((w) => w.replace(/s$/, '')))];
+  if (!sourceWords.length) return null;
   let best = null;
   for (const [i, r] of results.entries()) {
     if (r.width < MIN_GIF_WIDTH || r.duration === 0) continue;
     const text = squash(r.text);
-    if (sourceWords.length && !sourceWords.some((w) => text.includes(w))) continue;
+    if (!sourceWords.every((w) => text.includes(w))) continue;
     // The site's own ranking breaks ties and outweighs one extra matching word further down the page.
     const score = queryWords.filter((w) => text.includes(w)).length - i * 0.25;
     if (!best || score > best.score) best = { ...r, score };
