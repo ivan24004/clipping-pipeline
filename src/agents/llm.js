@@ -4,7 +4,13 @@ export class BudgetExceededError extends Error {}
 
 export function loadLlmConfig(env = process.env) {
   const provider = (env.LLM_PROVIDER || 'openai').toLowerCase();
-  const num = (v) => (v === undefined || v === '' ? null : Number(v));
+  const num = (name) => {
+    const v = env[name];
+    if (v === undefined || v === '') return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) throw new Error(`${name} must be a non-negative number, got "${v}"`);
+    return n;
+  };
   return {
     provider,
     apiKey: env.LLM_API_KEY || '',
@@ -15,11 +21,11 @@ export function loadLlmConfig(env = process.env) {
     },
     // USD per 1M tokens; optional, only used for cost reporting and the USD budget.
     prices: {
-      generator: { input: num(env.IDEA_GENERATOR_INPUT_PRICE), output: num(env.IDEA_GENERATOR_OUTPUT_PRICE) },
-      evaluator: { input: num(env.IDEA_EVALUATOR_INPUT_PRICE), output: num(env.IDEA_EVALUATOR_OUTPUT_PRICE) },
+      generator: { input: num('IDEA_GENERATOR_INPUT_PRICE'), output: num('IDEA_GENERATOR_OUTPUT_PRICE') },
+      evaluator: { input: num('IDEA_EVALUATOR_INPUT_PRICE'), output: num('IDEA_EVALUATOR_OUTPUT_PRICE') },
     },
-    maxCostUsd: num(env.IDEA_MAX_COST_USD),
-    maxTotalTokens: num(env.IDEA_MAX_TOTAL_TOKENS) ?? 1_500_000,
+    maxCostUsd: num('IDEA_MAX_COST_USD'),
+    maxTotalTokens: num('IDEA_MAX_TOTAL_TOKENS') ?? 1_500_000,
   };
 }
 

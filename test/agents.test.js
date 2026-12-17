@@ -100,6 +100,9 @@ test('usage tracker reports cost and enforces budgets', async () => {
   tracker.record('generator', { inputTokens: 100_000, outputTokens: 100_000 });
   assert.throws(() => tracker.assertWithinBudget(), BudgetExceededError);
 
+  assert.throws(() => loadLlmConfig({ IDEA_MAX_TOTAL_TOKENS: '1,500,000' }), /IDEA_MAX_TOTAL_TOKENS must be/);
+  assert.equal(loadLlmConfig({}).maxTotalTokens, 1_500_000);
+
   const tokenCapped = createUsageTracker({ maxTotalTokens: 50 });
   await assert.rejects(
     runIdeaLoop({ llm: createMockLlm(), tracker: tokenCapped, niche: loadNiche('boardgames'), options: { rounds: 2, ideasPerRound: 5, topK: 2, finalK: 1 } }),
