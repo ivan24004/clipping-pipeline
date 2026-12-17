@@ -186,6 +186,7 @@ test('LLM client speaks OpenAI-compatible and Anthropic APIs and retries on 429'
   const loose = createLlmClient(loadLlmConfig({ LLM_API_KEY: 'k', LLM_MODEL: 'm', LLM_ENFORCE_SCHEMA: 'false' }), { fetchImpl });
   await loose.complete({ agent: 'generator', system: 's', user: 'u', maxTokens: 50, schema });
   assert.equal(requests[3].body.response_format, undefined);
+  assert.match(requests[3].body.messages[1].content, /Respond with JSON only, matching this JSON Schema/);
 
   assert.throws(() => createLlmClient(loadLlmConfig({})), /LLM_API_KEY/);
 

@@ -92,6 +92,8 @@ export function createLlmClient(config, { fetchImpl = globalThis.fetch, maxRetri
 
   async function callOnce({ agent, system, user, maxTokens, schema }) {
     const enforced = config.enforceSchema !== false && schema ? schema : null;
+    // Without API enforcement the schema is still stated, so the model knows the JSON shape to return.
+    if (schema && !enforced) user = `${user}\n\nRespond with JSON only, matching this JSON Schema:\n${JSON.stringify(schema.schema)}`;
     const model = config.models[agent];
     if (!model) throw new Error(`No model configured for "${agent}" (set LLM_MODEL or IDEA_${agent.toUpperCase()}_MODEL)`);
     if (config.provider === 'anthropic') {
