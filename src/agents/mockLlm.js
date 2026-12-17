@@ -21,7 +21,7 @@ export function createMockLlm() {
                 season: null,
                 episode: null,
                 episodeTitle: null,
-                sourceUrl: null,
+                sourceUrl: request.webSearch ? `https://example.com/scene-${n}` : null,
                 section: { startCue: `Placeholder line ${n}`, endCue: `Placeholder reaction ${n}`, description: `Placeholder character says line ${n}`, approxTimestamp: null },
               },
               audio: n % 3 === 0

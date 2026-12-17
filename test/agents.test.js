@@ -37,6 +37,12 @@ test('full loop: 5 rounds of 100 ideas, top 20 commented each round, final 10', 
   assert.equal(searchGens.length, 2);
   assert.ok(searchGens.every((c) => c.webSearch && /You have web search/.test(c.user)));
   assert.ok(searchRun.calls.filter((c) => c.meta.kind !== 'generate').every((c) => !c.webSearch));
+  // A source URL is kept only when the generator could search, and is required then.
+  const linked = (sourceUrl) => ({ complete: async () => ({ text: JSON.stringify({ ideas: [{ title: 't', overlayText: 'o', clip: { source: 's', type: 'tv', sourceUrl, section: { startCue: 'a', endCue: 'b', description: 'c' } }, audio: { mode: 'clip_audio', music: null } }] }), usage: {} }) });
+  const gen = (sourceUrl, webSearch) => generateIdeas({ llm: linked(sourceUrl), tracker: createUsageTracker(), niche: loadNiche('boardgames'), round: 1, count: 1, maxPasses: 1, webSearch });
+  assert.equal((await gen('https://example.com/x', false))[0].clip.sourceUrl, null);
+  assert.equal((await gen('https://example.com/x', true))[0].clip.sourceUrl, 'https://example.com/x');
+  await assert.rejects(gen(null, true), /no usable ideas/);
   const round1Gen = llm.calls.find((c) => c.meta.kind === 'generate' && c.meta.round === 1);
   assert.doesNotMatch(round1Gen.user, /Evaluator guidance/);
 
