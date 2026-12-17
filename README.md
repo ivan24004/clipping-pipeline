@@ -84,3 +84,40 @@ Set `PUBLIC_BASE_URL` in `.env` to the tunnel's HTTPS origin (e.g. `https://abc1
 4. Exchange your short-lived user token for a **60-day long-lived token** via `GET https://graph.facebook.com/v21.0/oauth/access_token?grant_type=fb_exchange_token&client_id=...&client_secret=...&fb_exchange_token=...`.
 5. Look up your linked Facebook Page ID (`GET /me/accounts`) and then query `GET /{page-id}?fields=instagram_business_account` to obtain your `IG_USER_ID`.
 6. Set `IG_ACCESS_TOKEN` and `IG_USER_ID` in `.env`.
+
+## Reel Idea Generator
+
+`npm run ideas` asks one LLM, in a single call, for Reel ideas for a niche. Every idea is a clip from an existing movie / TV show / stream plus an on-screen text overlay and optionally an existing song (no AI-generated footage or music).
+
+By default it returns 9 ideas, 3 for each audio mode:
+
+- `music_only`: the clip is muted and only the song plays.
+- `clip_audio`: only the clip's own sound; `music` is `null`.
+- `music_over_clip`: the song is layered over the clip's sound.
+
+Each idea has the `overlayText`, a `clip` (source, type, season / episode / episode title when the model is sure, start cue, end cue, description, and the `searchQuery` that should find it), `audio` (`mode` and `music`: track, artist, version), a `caption`, and `whyItWorks`. The reply's shape is enforced by the model API (OpenAI structured outputs, or a forced tool call on Anthropic) using the schema in `src/agents/schemas.js`; set `LLM_ENFORCE_SCHEMA=false` for endpoints that do not support this.
+
+```bash
+npm run ideas -- --niche boardgames            # 9 ideas, 3 per audio mode
+npm run ideas -- --niche breakup --per-mode 5  # 15 ideas
+npm run ideas -- --dry-run                     # offline smoke test, no API key
+```
+
+Output goes to `data/idea-runs/<niche>-<timestamp>/`: `ideas.json` (structured, for handing to a clip-finding step) and `report.md`.
+
+### Configuration
+
+Set `LLM_API_KEY` and `LLM_MODEL` in `.env`. `LLM_PROVIDER=openai` works with any OpenAI-compatible endpoint (set `LLM_BASE_URL` for OpenRouter and similar); `LLM_PROVIDER=anthropic` uses the Anthropic Messages API.
+
+### Cost
+
+A run is one call of roughly 3,000 tokens for 9 ideas (a second call only if the reply is unusable), so a strong model is affordable and names much more recognizable, findable scenes than a small one. The run aborts if it exceeds `IDEA_MAX_TOTAL_TOKENS` (default 200,000) or `IDEA_MAX_COST_USD` (needs `LLM_INPUT_PRICE` and `LLM_OUTPUT_PRICE`, in USD per 1M tokens). The report shows tokens used and, when prices are set, cost.
+
+### Adding a Niche
+
+Copy `src/agents/niches/boardgames.json` to a new file and edit `id`, `name`, `topic` (what the on-screen text must be about), `audience`, `tone`, and optionally `themes`, `clipSources`, and `avoid`, then run `npm run ideas -- --niche <id>` (or pass a path to any `.json` file). The audience and tone also set the voice: `breakup.json` targets under-30s and gets lowercase, slang-heavy text.
+
+### Caveats
+
+- Clips and songs come from the model's memory and are not checked; models can cite scenes that do not exist. Confirm each clip before editing.
+- Reusing movie, TV, and stream footage and commercial music can trigger copyright claims; check rights for each clip and track.
