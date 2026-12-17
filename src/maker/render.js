@@ -94,14 +94,15 @@ export async function renderReel({ overlayText, workDir, outputPath, ffmpeg = 'f
   const { fontSize, lines } = layoutText(overlayText);
   fs.mkdirSync(workDir, { recursive: true });
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+  // ffmpeg runs inside the work folder and gets bare text file names, so no folder name has to survive filter escaping.
   const textFiles = lines.map((line, i) => {
-    const f = path.join(workDir, `text-${i}.txt`);
-    fs.writeFileSync(f, line);
-    return f;
+    fs.writeFileSync(path.join(workDir, `text-${i}.txt`), line);
+    return `text-${i}.txt`;
   });
   // Encode to a temporary file so a cancelled or failed redo keeps the previous video.
   const tmpPath = path.join(path.resolve(workDir), 'render.mp4');
-  await exec(ffmpeg, buildRenderArgs({ ...rest, outputPath: tmpPath, textFiles, fontSize, fontFile }));
+  const abs = (p) => (p ? path.resolve(p) : p);
+  await exec(ffmpeg, buildRenderArgs({ ...rest, videoPath: abs(rest.videoPath), musicPath: abs(rest.musicPath), outputPath: tmpPath, textFiles, fontSize, fontFile }), { cwd: workDir });
   fs.renameSync(tmpPath, outputPath);
   return outputPath;
 }
