@@ -1,7 +1,9 @@
-// Where clips and songs come from: YouTube (through yt-dlp) for video and captions, the iTunes Search API for songs.
+// Where clips and songs come from: clip libraries first (libraries.js), then YouTube (through yt-dlp) for video and captions; the iTunes Search API for songs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+
+export { findLibraryClip } from './libraries.js';
 
 export const MAX_VIDEO_SECONDS = 600;
 

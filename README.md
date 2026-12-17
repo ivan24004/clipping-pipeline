@@ -142,6 +142,13 @@ Videos go to `videos/` next to `ideas.json`, with `manifest.json` and `report.md
 - `needs review`: a video was made, but the section or song was a fallback (the note says which).
 - `failed`: no usable video or section; the candidates that were tried are listed.
 
+Clips are looked for in this order, with no API keys:
+
+- **Music-only ideas:** a Tenor GIF, then a Giphy GIF (looped to 12 seconds), then YouTube. The GIF must name the show or film in its tags, and the Reel is marked `needs_review` because nothing checks it is the right moment.
+- **Ideas where the clip's sound is heard:** a [clip.cafe](https://clip.cafe) clip of the same title whose subtitles contain a quoted line of three or more words, then YouTube.
+
+Tenor, Giphy and clip.cafe are read from their public pages, so a change to those pages makes the maker fall back to YouTube.
+
 Each Reel is a vertical 1080x1920 video with the clip cropped to a centered square, on a blurred copy of itself. All text stays at least 5% away from the left and right edges; a line that is too wide is shrunk to fit.
 
 When the clip's own sound is heard, subtitles are drawn from the video's timed YouTube captions, at no token cost. A video without captions is still used, but the Reel is marked `needs_review` with a note.

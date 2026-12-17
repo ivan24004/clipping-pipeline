@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { completeJson } from '../agents/llm.js';
-import { captionWords, clampSection, findSection, subtitleLines, transcriptLines } from './match.js';
+import { MAX_SECONDS, captionWords, clampSection, findSection, subtitleLines, transcriptLines } from './match.js';
 import * as defaultSources from './sources.js';
 import { probe as defaultProbe, renderReel as defaultRender } from './render.js';
 
@@ -81,12 +81,21 @@ export async function makeReel({ idea, outDir, override = {}, llm = null, tracke
     let candidate;
     let section = null;
     let captions = null;
+    let libraryVideo = null;
     if (override.url || override.file) {
       candidate = { url: override.url || null, title: '', channel: '', duration: null };
       if (override.url) captions = await sources.fetchCaptions(override.url, path.join(workDir, 'captions'), opts);
     } else {
-      const chosen = await chooseClip({ idea, workDir, sources, llm, tracker, opts });
+      // Clip libraries come first; anything they cannot supply falls back to the YouTube search.
+      let library = null;
+      try {
+        library = sources.findLibraryClip ? await sources.findLibraryClip(idea, workDir, opts) : null;
+      } catch {
+        library = null;
+      }
+      const chosen = library || await chooseClip({ idea, workDir, sources, llm, tracker, opts });
       ({ candidate, section, captions } = chosen);
+      libraryVideo = library?.videoPath || null;
       if (!candidate) {
         entry.notes.push(chosen.candidates.length
           ? 'No search result could be matched to the start and end cues. Rerun with --url, --start and --end.'
@@ -96,13 +105,16 @@ export async function makeReel({ idea, outDir, override = {}, llm = null, tracke
       }
     }
 
-    const videoPath = override.file || await sources.downloadVideo(candidate.url, workDir, opts);
+    const videoPath = override.file || libraryVideo || await sources.downloadVideo(candidate.url, workDir, opts);
     const source = await probe(videoPath, opts);
     if (override.start != null || override.end != null) {
       const start = override.start ?? 0;
       section = { ...clampSection(start, override.end ?? start + 12, source.duration), method: 'manual' };
     } else if (!section) {
-      section = findSection({ clip: idea.clip, duration: source.duration });
+      // A library clip is already cut to the quoted line, so it is used whole.
+      section = libraryVideo && source.duration <= MAX_SECONDS
+        ? { ...clampSection(0, source.duration, source.duration), method: 'quote_clip' }
+        : findSection({ words: captions ? captionWords(captions) : [], clip: idea.clip, duration: source.duration });
       if (!section) {
         entry.notes.push('Could not place the section in this video. Rerun with --start and --end.');
         return entry;
@@ -110,10 +122,11 @@ export async function makeReel({ idea, outDir, override = {}, llm = null, tracke
     }
     if (source.duration && section.end > source.duration) section = { ...section, ...clampSection(section.start, source.duration, source.duration) };
     entry.clip = { url: candidate.url || null, title: candidate.title, channel: candidate.channel, start: section.start, end: section.end, method: section.method };
-    if (section.method !== 'both_cues' && section.method !== 'manual') {
+    if (!['both_cues', 'manual', 'quote_clip'].includes(section.method)) {
       entry.notes.push({
         start_cue: 'Only the start cue was found in the captions; the end is a fixed length after it.',
         end_cue: 'Only the end cue was found in the captions; the start is a fixed length before it.',
+        gif: `The clip is a ${candidate.channel} GIF picked from its tags; check it is the right moment.`,
         whole_video: 'The cues were not found in captions; the whole short video was used.',
         model: 'The section was placed by the model from the transcript, not by an exact caption match.',
       }[section.method]);

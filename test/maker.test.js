@@ -7,6 +7,7 @@ import { captionWords, findSection, locatePhrase, quotedLines, subtitleLines } f
 import { findSong, searchClips } from '../src/maker/sources.js';
 import { MAX_TEXT_WIDTH, buildRenderArgs, fitFontSize, layoutText, renderReel } from '../src/maker/render.js';
 import { loadIdeas, makeReel } from '../src/maker/make.js';
+import { cuesToCaptions, findQuoteClip, parseGiphy, parseTenor, pickGif } from '../src/maker/libraries.js';
 import { createUsageTracker } from '../src/agents/llm.js';
 
 // One caption event per line, with a word every 0.5s.
@@ -237,4 +238,72 @@ test('subtitles come from the timed captions and text is kept inside the side ma
   assert.equal(fitFontSize(68, 'w:900 h:60'), 68);
   assert.equal(fitFontSize(68, 'w:1944 h:60'), 34);
   assert.equal(fitFontSize(68, ''), 68);
+});
+
+test('GIF libraries: results are parsed and the pick must name the show', () => {
+  const gif = (h1, tags, dims = [640, 360], duration = 3) => ({ h1_title: h1, tags, itemurl: `https://tenor.com/view/${h1}`, media_formats: { mp4: { url: `https://media.tenor.com/${h1}.mp4`, dims, duration } } });
+  const html = `<script id="store-cache" type="text/x-cache">${JSON.stringify({ universal: { search: { q: { results: [gif('crying-baby', ['crying']), gif('tiny-homer', ['Homer Simpson', 'bushes'], [200, 150]), gif('homer-wave', ['The Simpsons']), gif('homer-hedge', ['The Simpsons', 'Homer Simpson', 'Bushes'])] } } } })}</script>`;
+  const results = parseTenor(html);
+  assert.equal(results.length, 4);
+  const clipInfo = { source: 'The Simpsons', searchQuery: 'Homer Simpson backs into bushes' };
+  // The unrelated and the too-small results are skipped; more matching words beat an earlier position.
+  assert.equal(pickGif(results, clipInfo).url, 'https://media.tenor.com/homer-hedge.mp4');
+  assert.equal(pickGif(results.slice(0, 2), clipInfo), null);
+  assert.deepEqual(parseTenor('<html></html>'), []);
+
+  const giphy = String.raw`{\"slug\":\"the-simpsons-homer-abc123\",\"images\":{\"original_mp4\":{\"height\":\"348\",\"width\":\"480\",\"mp4_size\":\"1\",\"mp4\":\"https://media.giphy.com/media/abc123/giphy.mp4\"}}}`;
+  assert.deepEqual(parseGiphy(giphy), [{ url: 'https://media.giphy.com/media/abc123/giphy.mp4', page: 'https://giphy.com/gifs/the-simpsons-homer-abc123', title: 'the simpsons homer', text: 'the-simpsons-homer-abc123', width: 480, duration: null, channel: 'Giphy' }]);
+});
+
+test('clip.cafe: the clip must be from the right title and contain the quoted line', async () => {
+  assert.deepEqual(cuesToCaptions('WEBVTT\n\n00:00:01.500 --> 00:00:03.500\nThe limit does\nnot exist\n'), { events: [{ tStartMs: 1500, dDurationMs: 2000, segs: [{ utf8: 'The limit does not exist' }] }] });
+  const page = (file) => `"name": "Clip", "contentUrl": "https://clip.cafe/videos/${file}.mp4" "contentUrl": "https://clip.cafe/vtt/${file}-en.vtt"`;
+  const pages = {
+    'https://clip.cafe/?': '<a href="other-film-2010/the-limit/"></a><a href="mean-girls-2024/remake/"></a><a href="mean-girls-2004/wrong-line/"></a><a href="mean-girls-2004/the-limit/"></a>',
+    'https://clip.cafe/mean-girls-2004/wrong-line/': page('wrong'),
+    'https://clip.cafe/mean-girls-2004/the-limit/': page('limit'),
+    'https://clip.cafe/vtt/wrong-en.vtt': 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nGet in loser\n',
+    'https://clip.cafe/vtt/limit-en.vtt': 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nThe limit does not exist\n',
+    'https://clip.cafe/videos/limit.mp4': 'video',
+  };
+  const asked = [];
+  const fetchImpl = async (url) => {
+    asked.push(url);
+    const key = Object.keys(pages).find((k) => (k.endsWith('?') ? url.startsWith(k) : url === k));
+    return key ? { ok: true, text: async () => pages[key], arrayBuffer: async () => Buffer.from(pages[key]) } : { ok: false, status: 404 };
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cafe-'));
+  const quoteIdea = { clip: { source: 'Mean Girls', startCue: 'Cady thinks.', endCue: 'Cady announces, “The limit does not exist!”' }, audio: { mode: 'clip_audio', music: null } };
+  const found = await findQuoteClip(quoteIdea, dir, { fetchImpl });
+  assert.equal(found.candidate.url, 'https://clip.cafe/mean-girls-2004/the-limit/');
+  assert.equal(found.candidate.channel, 'clip.cafe');
+  assert.equal(fs.readFileSync(found.videoPath, 'utf8'), 'video');
+  assert.equal(found.captions.events[0].segs[0].utf8, 'The limit does not exist');
+  assert.ok(!asked.some((u) => u.includes('2024') || u.includes('other-film')));
+  // A two-word line is too common to search for.
+  assert.equal(await findQuoteClip({ ...quoteIdea, clip: { ...quoteIdea.clip, endCue: 'Ross says, “I\'m fine.”' } }, dir, { fetchImpl }), null);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('makeReel uses a library clip before searching YouTube', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'maker-'));
+  const music = { track: 'S', artist: 'A', version: 'original' };
+  const f = fakes({ videos: [] });
+  f.sources.findLibraryClip = async () => ({ candidate: { url: 'https://tenor.com/view/x', title: 'X', channel: 'Tenor', duration: 12 }, videoPath: '/lib/source.mp4', captions: null, section: { start: 0, end: 12, method: 'gif' } });
+  const entry = await makeReel({ idea: idea({ mode: 'music_only', music }), outDir, ...f });
+  assert.equal(entry.status, 'needs_review');
+  assert.match(entry.notes[0], /Tenor GIF/);
+  assert.equal(f.rendered[0].videoPath, '/lib/source.mp4');
+  assert.deepEqual([entry.clip.channel, entry.clip.method], ['Tenor', 'gif']);
+
+  // A quote clip short enough is used whole and needs no review; a library that fails falls back to the search.
+  const q = fakes({ videos: [] });
+  q.probe = async () => ({ width: 1920, height: 1080, duration: 4, hasAudio: true });
+  q.sources.findLibraryClip = async () => ({ candidate: { url: 'https://clip.cafe/a/b/', title: 'B', channel: 'clip.cafe', duration: null }, videoPath: '/lib/q.mp4', captions: captions([[1, 'Inconceivable']]), section: null });
+  const quote = await makeReel({ idea: idea({ mode: 'clip_audio', music: null }), outDir, ...q });
+  assert.deepEqual([quote.status, quote.clip.method, quote.clip.start, quote.clip.end, quote.subtitles], ['rendered', 'quote_clip', 0, 4, 1]);
+  const broken = fakes({ videos: [{ url: 'right', title: 'Right', channel: 'c', duration: 60 }], caps: { right: scene } });
+  broken.sources.findLibraryClip = async () => { throw new Error('site down'); };
+  assert.equal((await makeReel({ idea: idea({ mode: 'clip_audio', music: null }), outDir, ...broken })).clip.url, 'right');
+  fs.rmSync(outDir, { recursive: true, force: true });
 });
