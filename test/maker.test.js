@@ -187,11 +187,15 @@ test('renderReel runs ffmpeg in the work folder without breaking relative paths'
   };
   const base = { overlayText: 'Hi there', workDir: path.join(dir, 'work'), start: 0, end: 5, mode: 'clip_audio', source: { hasAudio: true }, exec };
   const out = path.join(dir, 'a.mp4');
-  await renderReel({ ...base, outputPath: out, videoPath: 'rel/source.mp4', ffmpeg: './bin/ffmpeg', fontFile: 'fonts/x.ttf' });
+  const fontFile = path.join(dir, "it's", 'x.ttf');
+  fs.mkdirSync(path.dirname(fontFile));
+  fs.writeFileSync(fontFile, 'font');
+  await renderReel({ ...base, outputPath: out, videoPath: 'rel/source.mp4', ffmpeg: './bin/ffmpeg', fontFile });
   assert.equal(calls[0].cmd, path.resolve('bin/ffmpeg'));
   assert.equal(calls[0].opts.cwd, path.join(dir, 'work'));
   assert.ok(calls[0].args.includes(path.resolve('rel/source.mp4')));
-  assert.ok(calls[0].args.join(' ').includes(`fontfile='${path.resolve('fonts/x.ttf')}'`));
+  assert.ok(calls[0].args.join(' ').includes("fontfile='font.ttf'"));
+  assert.equal(fs.readFileSync(path.join(dir, 'work', 'font.ttf'), 'utf8'), 'font');
   assert.equal(fs.readFileSync(out, 'utf8'), 'video');
   await renderReel({ ...base, outputPath: out, videoPath: '/abs/source.mp4', ffmpeg: 'ffmpeg', fontFile: null });
   assert.equal(calls[1].cmd, 'ffmpeg');
