@@ -89,21 +89,17 @@ Set `PUBLIC_BASE_URL` in `.env` to the tunnel's HTTPS origin (e.g. `https://abc1
 
 `npm run ideas` runs two LLM agents in a feedback loop to produce Reel ideas for a niche. Every idea is a clip from an existing movie / TV show / stream plus an on-screen text overlay (no AI-generated footage or music).
 
-The agents exchange JSON whose shape is enforced by the model API (OpenAI structured outputs, or a forced tool call on Anthropic) using the schemas in `src/agents/schemas.js`; set `LLM_ENFORCE_SCHEMA=false` for endpoints that do not support this. Each idea carries:
+The agents exchange JSON whose shape is enforced by the model API (OpenAI structured outputs, or a forced tool call on Anthropic) using the schemas in `src/agents/schemas.js`; set `LLM_ENFORCE_SCHEMA=false` for endpoints that do not support this.
 
-- `clip`: source, type, season / episode / episode title, and a `section` (start cue, end cue, description, approximate timestamp) that can be handed to another agent to locate the footage.
-- `audio`: a `mode` of `clip_audio` (the clip's own sound, no music), `music_over_clip`, or `music_only` (clip muted), and `music` (track, artist, version of an existing song or existing remix), which is `null` for `clip_audio`.
-
-The evaluator marks each idea `findable` (could another agent find this exact section with only a Google search?) and only findable ideas are shortlisted.
+1. The **idea generator** proposes 100 ideas (4 parallel batches of 25). Each has the on-screen text, a caption, a broad `scene` (what kind of scene the text needs, plus optional source hints), and `audio`: a `mode` of `clip_audio` (the clip's own sound, no music), `music_over_clip`, or `music_only` (clip muted), and a `musicIdea` for the music modes. It does not name exact episodes or quotes.
+2. The **evaluator** estimates each idea's chance of reaching the viral target (default 100K views / 20K likes / 20K shares), then ranks and comments on the best 20.
+3. For each of those 20 the evaluator looks for real footage that matches: it returns a `clip` (source, type, season / episode / episode title, and a `section` with start cue, end cue, description, approximate timestamp) that can be handed to another agent, and a real song (`audio.music`: track, artist, version) when the idea wants music. Ideas with no real scene are dropped; a music idea with no song falls back to `clip_audio`.
+4. The comments, the scenes found, and the evaluator's guidance feed the next round. This repeats 5 times.
+5. The evaluator picks the final 10 from all shortlisted ideas for human review.
 
 ### Web search
 
-`npm run ideas -- --web-search` (or `IDEA_WEB_SEARCH=true`) lets the generator search the web before writing: it looks up scenes and songs, only proposes clips it confirmed with a search result, and records the confirming page in `clip.sourceUrl`. The overlay text and caption are still written by the model. This uses the OpenAI Responses API `web_search` tool (`LLM_PROVIDER=openai` only), generates in batches of 5 (`--batch` to change), uses several times more tokens, and search calls may be billed separately from tokens.
-
-1. The **idea generator** proposes 100 ideas (4 parallel batches of 25).
-2. The **evaluator** estimates each idea's chance of reaching the viral target (default 100K views / 20K likes / 20K shares), then ranks and comments on the best 20.
-3. Those comments and the evaluator's guidance feed the next round. This repeats 5 times.
-4. The evaluator picks the final 10 from all shortlisted ideas for human review.
+`npm run ideas -- --web-search` (or `IDEA_WEB_SEARCH=true`) lets the evaluator search the web in step 3 instead of relying on the model's memory. A scene is then kept only if its `clip.sourceUrl` is a page the search actually returned, and the queries used are saved with each idea (`match.queries`). The generator never searches. This uses the OpenAI Responses API `web_search` tool (`LLM_PROVIDER=openai` only), makes one search-enabled call per shortlisted idea, and search calls may be billed separately from tokens. The linked page is not checked against the quoted lines, so a human still needs to verify each clip.
 
 ```bash
 npm run ideas -- --niche boardgames            # full run: 5 x 100 ideas -> top 10
@@ -118,7 +114,7 @@ Set `LLM_API_KEY` and `LLM_MODEL` in `.env`. `LLM_PROVIDER=openai` works with an
 
 ### Cost
 
-A full run makes 26 LLM calls (20 generator, 6 evaluator). To keep it cheap, set `IDEA_GENERATOR_MODEL` to a small model and `IDEA_EVALUATOR_MODEL` to a stronger one; the generator produces most of the tokens. The run aborts if it exceeds `IDEA_MAX_TOTAL_TOKENS` (default 1,500,000) or `IDEA_MAX_COST_USD` (needs the `IDEA_*_PRICE` values, in USD per 1M tokens, plus `IDEA_WEB_SEARCH_PRICE`, in USD per 1,000 searches, when web search is on). The report shows tokens used and, when prices are set, cost.
+A full run makes 126 LLM calls (20 generator, 6 evaluator, 100 scene lookups). With web search, each lookup costs roughly 10K tokens, so raise `IDEA_MAX_TOTAL_TOKENS` or lower `--top`. To keep it cheap, set `IDEA_GENERATOR_MODEL` to a small model and `IDEA_EVALUATOR_MODEL` to a stronger one; the generator produces most of the tokens. The run aborts if it exceeds `IDEA_MAX_TOTAL_TOKENS` (default 1,500,000) or `IDEA_MAX_COST_USD` (needs the `IDEA_*_PRICE` values, in USD per 1M tokens, plus `IDEA_WEB_SEARCH_PRICE`, in USD per 1,000 searches, when web search is on). The report shows tokens used and, when prices are set, cost.
 
 ### Adding a Niche
 

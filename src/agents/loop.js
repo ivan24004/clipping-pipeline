@@ -4,8 +4,6 @@ import { generateIdeas, ideaKey } from './generator.js';
 import { evaluateRound, pickFinal } from './evaluator.js';
 
 export const DEFAULT_LOOP = { rounds: 5, ideasPerRound: 100, topK: 20, finalK: 10, batchSize: 25, webSearch: false };
-// With web search each call researches its ideas, so batches are kept small.
-const WEB_SEARCH_BATCH = 5;
 
 const AUDIO_LABEL = { clip_audio: "clip's own audio, no music", music_over_clip: 'song over the clip audio', music_only: 'song only, clip muted' };
 
@@ -18,7 +16,8 @@ function clipLine(clip) {
 
 function audioLine(audio) {
   const song = audio.music ? `: ${audio.music.track} by ${audio.music.artist} (${audio.music.version})` : '';
-  return `${AUDIO_LABEL[audio.mode]}${song}`;
+  const wanted = audio.musicIdea ? ` (music idea: ${audio.musicIdea})` : '';
+  return `${AUDIO_LABEL[audio.mode]}${song}${wanted}`;
 }
 
 export function renderReport({ niche, final, usage, options }) {
@@ -28,7 +27,7 @@ export function renderReport({ niche, final, usage, options }) {
     `${options.rounds} rounds x ${options.ideasPerRound} ideas, top ${options.topK} commented per round.`,
     `Tokens used: ${usage.totalTokens.toLocaleString('en-US')}${usage.costUsd != null ? ` (about $${usage.costUsd})` : ''}${usage.searches ? `; web searches: ${usage.searches}` : ''}.`,
     '',
-    'Scores are LLM estimates, not measured predictions. Verify each clip exists and check usage rights before editing. The structured clip reference for each idea is in final.json.',
+    `Scores are LLM estimates, not measured predictions. ${options.webSearch ? 'Each clip links to a page the evaluator\'s web search returned, but the page was not checked against the quoted lines.' : 'Clips were named from the model\'s memory without a web search.'} Verify each clip and check usage rights before editing. The structured clip reference for each idea is in final.json.`,
     '',
   ];
   final.forEach((idea, i) => {
@@ -36,10 +35,11 @@ export function renderReport({ niche, final, usage, options }) {
       `## ${i + 1}. ${idea.title || idea.overlayText} (${idea.id})`,
       '',
       `- **On-screen text:** ${idea.overlayText}`,
-      `- **Clip:** ${clipLine(idea.clip)}`,
+      `- **Scene idea:** ${idea.scene.description}`,
+      `- **Clip found:** ${clipLine(idea.clip)}`,
       `- **Section:** from "${idea.clip.section.startCue}" to "${idea.clip.section.endCue}"`,
       ...(idea.clip.sourceUrl ? [`- **Found at:** ${idea.clip.sourceUrl}`] : []),
-      `- **How to find it:** ${idea.evaluation.findabilityNote}`,
+      `- **How to find it:** ${idea.match.note}`,
       `- **Audio:** ${audioLine(idea.audio)}`,
       `- **Caption:** ${idea.caption}`,
       `- **Estimated chance of hitting target:** ${idea.final.viralProbability}%`,
@@ -54,7 +54,7 @@ export function renderReport({ niche, final, usage, options }) {
 
 // generate N -> evaluator comments on top K -> feed back, repeated; then the evaluator picks the final K.
 export async function runIdeaLoop({ llm, tracker, niche, options = {}, outDir = null, log = () => {} }) {
-  const opts = { ...DEFAULT_LOOP, ...(options.webSearch && { batchSize: WEB_SEARCH_BATCH }), ...options };
+  const opts = { ...DEFAULT_LOOP, ...options };
   const write = (name, data) => {
     if (!outDir) return;
     fs.mkdirSync(outDir, { recursive: true });
@@ -69,25 +69,25 @@ export async function runIdeaLoop({ llm, tracker, niche, options = {}, outDir = 
 
   for (let round = 1; round <= opts.rounds; round += 1) {
     const ideas = await generateIdeas({
-      llm, tracker, niche, round, count: opts.ideasPerRound, batchSize: opts.batchSize, feedback, seenKeys, avoidTitles, webSearch: opts.webSearch,
+      llm, tracker, niche, round, count: opts.ideasPerRound, batchSize: opts.batchSize, feedback, seenKeys, avoidTitles,
     });
     for (const idea of ideas) {
       seenKeys.add(ideaKey(idea));
       avoidTitles.push(idea.title || idea.overlayText);
     }
-    const { top, guidance } = await evaluateRound({ llm, tracker, niche, ideas, topK: opts.topK });
+    const { top, unmatched, guidance } = await evaluateRound({ llm, tracker, niche, ideas, topK: opts.topK, webSearch: opts.webSearch });
     shortlist.push(...top);
     feedback = {
       guidance,
-      top: top.map((t) => ({ id: t.id, overlayText: t.overlayText, clip: t.clip, audio: t.audio, viralProbability: t.evaluation.viralProbability, comment: t.evaluation.comment })),
+      top: top.map((t) => ({ id: t.id, overlayText: t.overlayText, scene: t.scene, clip: t.clip, audio: t.audio, viralProbability: t.evaluation.viralProbability, comment: t.evaluation.comment })),
     };
-    const record = { round, ideas, top, guidance };
+    const record = { round, ideas, top, unmatched, guidance };
     rounds.push(record);
     write(`round-${round}.json`, record);
-    log(`Round ${round}/${opts.rounds}: ${ideas.length} ideas, ${top.length} shortlisted, best ${top.length ? `${Math.max(...top.map((t) => t.evaluation.viralProbability))}%` : 'n/a'} (${tracker.summary().totalTokens} tokens so far)`);
+    log(`Round ${round}/${opts.rounds}: ${ideas.length} ideas, ${top.length} shortlisted with a real scene (${unmatched.length} not found), best ${top.length ? `${Math.max(...top.map((t) => t.evaluation.viralProbability))}%` : 'n/a'} (${tracker.summary().totalTokens} tokens so far)`);
   }
 
-  if (!shortlist.length) throw new Error('The evaluator judged no idea findable in any round; nothing to show.');
+  if (!shortlist.length) throw new Error('The evaluator found no real scene for any idea in any round; nothing to show.');
   const final = await pickFinal({ llm, tracker, niche, candidates: shortlist, finalK: opts.finalK });
   const usage = tracker.summary();
   const report = renderReport({ niche, final, usage, options: opts });

@@ -120,17 +120,24 @@ export function createLlmClient(config, { fetchImpl = globalThis.fetch, maxRetri
           max_output_tokens: maxTokens * 2,
           tools: [{ type: 'web_search' }],
           tool_choice: 'required',
+          include: ['web_search_call.action.sources'],
           ...(enforced && { text: { format: { type: 'json_schema', name: enforced.name, strict: true, schema: enforced.schema } } }),
         },
         fetchImpl,
       );
       const output = data.output || [];
+      const calls = output.filter((o) => o.type === 'web_search_call');
       return {
+        // What was searched and which pages came back, so callers can check cited links against them.
+        search: {
+          queries: calls.flatMap((o) => o.action?.queries || (o.action?.query ? [o.action.query] : [])),
+          urls: calls.flatMap((o) => [...(o.action?.sources || []).map((s) => s.url), o.action?.url]).filter(Boolean),
+        },
         text: output.filter((o) => o.type === 'message').flatMap((o) => o.content || []).filter((c) => c.type === 'output_text').map((c) => c.text).join(''),
         usage: {
           inputTokens: data.usage?.input_tokens || 0,
           outputTokens: data.usage?.output_tokens || 0,
-          searches: output.filter((o) => o.type === 'web_search_call').length,
+          searches: calls.length,
         },
       };
     }
@@ -210,10 +217,11 @@ export async function completeJson({ llm, tracker, request, validate = (v) => v,
   let lastErr;
   for (let attempt = 0; attempt <= jsonRetries; attempt += 1) {
     tracker?.assertWithinBudget();
-    const { text, usage } = await llm.complete(request);
+    const res = await llm.complete(request);
+    const { text, usage } = res;
     tracker?.record(request.agent, usage || {});
     try {
-      return validate(parseJsonResponse(text));
+      return validate(parseJsonResponse(text), res);
     } catch (err) {
       lastErr = err;
     }
