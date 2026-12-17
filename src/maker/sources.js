@@ -5,9 +5,9 @@ import { execFile } from 'node:child_process';
 
 export const MAX_VIDEO_SECONDS = 600;
 
-export function run(cmd, args, { maxBuffer = 64 * 1024 * 1024 } = {}) {
+export function run(cmd, args, { maxBuffer = 64 * 1024 * 1024, cwd } = {}) {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { maxBuffer }, (err, stdout, stderr) => {
+    execFile(cmd, args, { maxBuffer, cwd }, (err, stdout, stderr) => {
       if (err) reject(new Error(err.code === 'ENOENT' ? `${cmd} is not installed or not on PATH` : `${cmd} failed: ${String(stderr || err.message).trim().slice(-400)}`));
       else resolve(stdout);
     });

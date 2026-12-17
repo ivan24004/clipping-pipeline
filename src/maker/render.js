@@ -99,6 +99,9 @@ export async function renderReel({ overlayText, workDir, outputPath, ffmpeg = 'f
     fs.writeFileSync(f, line);
     return f;
   });
-  await exec(ffmpeg, buildRenderArgs({ ...rest, outputPath, textFiles, fontSize, fontFile }));
+  // Encode to a temporary file so a cancelled or failed redo keeps the previous video.
+  const tmpPath = path.join(path.resolve(workDir), 'render.mp4');
+  await exec(ffmpeg, buildRenderArgs({ ...rest, outputPath: tmpPath, textFiles, fontSize, fontFile }));
+  fs.renameSync(tmpPath, outputPath);
   return outputPath;
 }
