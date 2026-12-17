@@ -282,6 +282,8 @@ test('clip.cafe: the clip must be from the right title and contain the quoted li
   assert.equal(fs.readFileSync(found.videoPath, 'utf8'), 'video');
   assert.equal(found.captions.events[0].segs[0].utf8, 'The limit does not exist');
   assert.ok(!asked.some((u) => u.includes('2024') || u.includes('other-film')));
+  // A line that differs by one word is a different line.
+  assert.equal(await findQuoteClip({ ...quoteIdea, clip: { ...quoteIdea.clip, endCue: 'Cady says, “The limit does not matter”' } }, dir, { fetchImpl }), null);
   // A two-word line is too common to search for.
   assert.equal(await findQuoteClip({ ...quoteIdea, clip: { ...quoteIdea.clip, endCue: 'Ross says, “I\'m fine.”' } }, dir, { fetchImpl }), null);
   fs.rmSync(dir, { recursive: true, force: true });

@@ -147,8 +147,8 @@ export async function findQuoteClip(idea, dir, { fetchImpl = globalThis.fetch } 
       } catch {
         continue;
       }
-      // The search is fuzzy, so the line has to be in this clip's subtitles.
-      if (!locatePhrase(captionWords(captions), quote)) continue;
+      // The search is fuzzy, so every word of the line has to be in this clip's subtitles.
+      if (!locatePhrase(captionWords(captions), quote, { minScore: 1 })) continue;
       const videoPath = await downloadFile(video, path.join(dir, 'source.mp4'), { fetchImpl });
       const name = /"name":\s*"([^"]*)"/.exec(html)?.[1] || quote;
       return { candidate: { url, title: name, channel: 'clip.cafe', duration: null }, videoPath, captions, section: null };
