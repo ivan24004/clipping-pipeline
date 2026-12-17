@@ -51,6 +51,12 @@ Expose your local Express server with either:
 
 Set `PUBLIC_BASE_URL` in `.env` to the tunnel's HTTPS origin (e.g. `https://abc123.trycloudflare.com`, no trailing slash).
 
+### Securing Tunneled Access
+
+- By default (when `ADMIN_PASSWORD` is unset), all routes except `GET /health` and `GET /processed/:filename` reject non-loopback and tunneled requests (detected via `CF-Connecting-IP`, `X-Forwarded-For`, `Forwarded`, or `X-Real-IP`), so tunnel visitors cannot upload videos or manage accounts.
+- Set `ADMIN_PASSWORD` in `.env` if you want to access the web UI or API remotely through the tunnel (prompts for HTTP Basic Auth in browsers; also accepts `Authorization: Bearer <ADMIN_PASSWORD>`).
+- For defense in depth with named Cloudflare Tunnels, restrict ingress rules to `/processed/*` only.
+
 ## YouTube Data API v3 OAuth2 Setup
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.

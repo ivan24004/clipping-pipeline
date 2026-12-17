@@ -7,6 +7,7 @@ export function loadConfig(env = process.env) {
     port: Number(env.PORT || 3000),
     host: env.HOST || '127.0.0.1',
     publicBaseUrl: (env.PUBLIC_BASE_URL || '').replace(/\/+$/, ''),
+    adminPassword: env.ADMIN_PASSWORD || '',
     masterKey: env.MASTER_KEY || '',
     dbPath: path.resolve(cwd, env.DB_PATH || './data/uploader.db'),
     uploadsDir: path.resolve(cwd, env.UPLOADS_DIR || './uploads'),

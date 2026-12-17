@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import multer from 'multer';
+import { createAuthMiddleware } from './auth.js';
 import {
   createAccount,
   createJobsForUpload,
@@ -295,12 +296,56 @@ function renderAccountsPage({ accounts, message, error }) {
 </html>`;
 }
 
+function renderInstagramSelectPage({ token, profiles, requestedLabel, error }) {
+  const items = profiles.map((profile, idx) => {
+    const defaultVal = (idx === 0 && requestedLabel) ? requestedLabel : profile.defaultLabel;
+    const pageMeta = profile.pageName ? ` via Page "${profile.pageName}"` : '';
+    return `
+      <div class="platform-box" style="margin-bottom:0.75rem">
+        <label class="check">
+          <input type="checkbox" name="selected_ids" value="${escapeHtml(profile.platformUid)}" ${idx === 0 ? 'checked' : ''} />
+          <span><strong>${escapeHtml(profile.defaultLabel)}</strong> <span class="muted">(${escapeHtml(profile.platformUid)}${escapeHtml(pageMeta)})</span></span>
+        </label>
+        <label for="label_${escapeHtml(profile.platformUid)}">Account label</label>
+        <input
+          id="label_${escapeHtml(profile.platformUid)}"
+          name="label_${escapeHtml(profile.platformUid)}"
+          type="text"
+          value="${escapeHtml(defaultVal)}"
+          required
+        />
+      </div>`;
+  }).join('');
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Select Instagram Profile — Local Video Uploader</title>
+  <style>${SHARED_STYLES}</style>
+</head>
+<body>
+  ${renderNav('accounts')}
+  <h1>Select Instagram Account(s)</h1>
+  <p class="muted">Multiple Instagram Business/Creator profiles are linked to your Facebook login. Choose which profile(s) to connect:</p>
+  ${error ? `<div class="flash err">${escapeHtml(error)}</div>` : ''}
+  <form class="card" method="POST" action="/auth/instagram/select">
+    <input type="hidden" name="token" value="${escapeHtml(token)}" />
+    ${items}
+    <button type="submit">Connect Selected Profile(s)</button>
+  </form>
+</body>
+</html>`;
+}
+
 export function createApp({
   db,
   config,
   googleLib,
   fetchImpl,
   oauthStates = createOAuthStateStore(),
+  igProfileSelections = createOAuthStateStore(),
 }) {
   fs.mkdirSync(config.uploadsDir, { recursive: true });
   fs.mkdirSync(config.processedDir, { recursive: true });
@@ -308,6 +353,7 @@ export function createApp({
   const app = express();
   app.use(express.urlencoded({ extended: false }));
   app.use(express.json());
+  app.use(createAuthMiddleware(config));
 
   const storage = multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, config.uploadsDir),
@@ -591,6 +637,16 @@ export function createApp({
         config,
         fetchImpl,
       });
+
+      if (exchanged.profiles.length > 1) {
+        const selectionToken = igProfileSelections.create({
+          profiles: exchanged.profiles,
+          tokenExpiry: exchanged.tokenExpiry,
+          requestedLabel: pending.label || '',
+        });
+        return res.redirect(`/auth/instagram/select?token=${encodeURIComponent(selectionToken)}`);
+      }
+
       const label = pending.label || exchanged.defaultLabel;
       upsertAccount(
         db,
@@ -607,6 +663,79 @@ export function createApp({
       return res.redirect(`/accounts?msg=${encodeURIComponent(`Connected Instagram account "${label}"`)}`);
     } catch (err) {
       return res.redirect(`/accounts?err=${encodeURIComponent(err.message)}`);
+    }
+  });
+
+  app.get('/auth/instagram/select', (req, res) => {
+    const token = String(req.query.token || '');
+    const pending = igProfileSelections.peek(token);
+    if (!pending) {
+      return res.redirect(`/accounts?err=${encodeURIComponent('Invalid or expired Instagram profile selection session')}`);
+    }
+    return res.type('html').send(renderInstagramSelectPage({
+      token,
+      profiles: pending.profiles,
+      requestedLabel: pending.requestedLabel,
+      error: req.query.err ? String(req.query.err) : '',
+    }));
+  });
+
+  app.post('/auth/instagram/select', (req, res) => {
+    const token = String(req.body.token || '');
+    const pending = igProfileSelections.peek(token);
+    if (!pending) {
+      return res.redirect(`/accounts?err=${encodeURIComponent('Invalid or expired Instagram profile selection session')}`);
+    }
+
+    const rawSelected = req.body.selected_ids;
+    const selectedIds = [...new Set(
+      Array.isArray(rawSelected) ? rawSelected : rawSelected ? [rawSelected] : []
+    )].map((v) => String(v).trim()).filter(Boolean);
+
+    if (selectedIds.length === 0) {
+      return res.redirect(
+        `/auth/instagram/select?token=${encodeURIComponent(token)}&err=${encodeURIComponent('Select at least one Instagram profile')}`
+      );
+    }
+
+    const profileMap = new Map(pending.profiles.map((p) => [p.platformUid, p]));
+    const chosen = [];
+    for (const id of selectedIds) {
+      const profile = profileMap.get(id);
+      if (!profile) {
+        return res.redirect(
+          `/auth/instagram/select?token=${encodeURIComponent(token)}&err=${encodeURIComponent('Invalid Instagram profile selected')}`
+        );
+      }
+      const label = String(req.body[`label_${id}`] || '').trim() || profile.defaultLabel;
+      chosen.push({ profile, label });
+    }
+
+    try {
+      const connectedLabels = [];
+      for (const { profile, label } of chosen) {
+        upsertAccount(
+          db,
+          {
+            platform: 'instagram',
+            label,
+            platformUid: profile.platformUid,
+            credentials: profile.credentials,
+            tokenExpiry: pending.tokenExpiry,
+            status: 'active',
+          },
+          config.masterKey
+        );
+        connectedLabels.push(label);
+      }
+      igProfileSelections.consume(token);
+      return res.redirect(
+        `/accounts?msg=${encodeURIComponent(`Connected Instagram account(s): ${connectedLabels.join(', ')}`)}`
+      );
+    } catch (err) {
+      return res.redirect(
+        `/auth/instagram/select?token=${encodeURIComponent(token)}&err=${encodeURIComponent(err.message)}`
+      );
     }
   });
 

@@ -52,6 +52,11 @@ export function createOAuthStateStore({ ttlMs = 10 * 60 * 1000 } = {}) {
       store.set(state, { ...metadata, expiresAt: Date.now() + ttlMs });
       return state;
     },
+    peek(state) {
+      prune();
+      if (!state || !store.has(state)) return null;
+      return store.get(state);
+    },
     consume(state) {
       prune();
       if (!state || !store.has(state)) return null;
@@ -164,6 +169,7 @@ export async function exchangeInstagramCode({
   code,
   config,
   fetchImpl = globalThis.fetch,
+  maxPages = 20,
 }) {
   const { appId, appSecret, redirectUri, graphApiVersion } = config.instagram;
   if (!appId || !appSecret) {
@@ -190,35 +196,59 @@ export async function exchangeInstagramCode({
     fetchImpl,
   });
 
-  // 3. Discover linked Facebook Page -> Instagram Business Account ID
+  // 3. Discover all linked Facebook Pages -> Instagram Business Accounts across pages
   const pagesParams = new URLSearchParams({
     fields: 'id,name,instagram_business_account{id,username}',
     access_token: longRes.accessToken,
   });
-  const pagesRes = await fetchJson(`${base}/me/accounts?${pagesParams.toString()}`, fetchImpl);
-  const pages = Array.isArray(pagesRes.data) ? pagesRes.data : [];
-  const pageWithIg = pages.find((p) => p.instagram_business_account?.id);
 
-  if (!pageWithIg) {
+  const seenIgIds = new Set();
+  const profiles = [];
+  let nextUrl = `${base}/me/accounts?${pagesParams.toString()}`;
+  let pageCount = 0;
+
+  while (nextUrl && pageCount < maxPages) {
+    pageCount += 1;
+    const pagesRes = await fetchJson(nextUrl, fetchImpl);
+    const pages = Array.isArray(pagesRes.data) ? pagesRes.data : [];
+
+    for (const page of pages) {
+      const igAccount = page.instagram_business_account;
+      if (!igAccount?.id || seenIgIds.has(igAccount.id)) continue;
+      seenIgIds.add(igAccount.id);
+
+      const igUserId = igAccount.id;
+      const username = igAccount.username || null;
+      profiles.push({
+        platformUid: igUserId,
+        defaultLabel: username ? `@${username}` : (page.name || `IG ${igUserId}`),
+        pageId: page.id,
+        pageName: page.name || null,
+        username,
+        credentials: {
+          access_token: longRes.accessToken,
+          ig_user_id: igUserId,
+          page_id: page.id,
+          username,
+        },
+      });
+    }
+
+    nextUrl = pagesRes.paging?.next || null;
+  }
+
+  if (profiles.length === 0) {
     throw new Error(
       'No Instagram Business/Creator account linked to any managed Facebook Page was found'
     );
   }
 
-  const igAccount = pageWithIg.instagram_business_account;
-  const igUserId = igAccount.id;
-  const username = igAccount.username || null;
-
   return {
-    platformUid: igUserId,
-    defaultLabel: username ? `@${username}` : (pageWithIg.name || `IG ${igUserId}`),
+    platformUid: profiles[0].platformUid,
+    defaultLabel: profiles[0].defaultLabel,
     tokenExpiry: longRes.tokenExpiry,
-    credentials: {
-      access_token: longRes.accessToken,
-      ig_user_id: igUserId,
-      page_id: pageWithIg.id,
-      username,
-    },
+    credentials: profiles[0].credentials,
+    profiles,
   };
 }
 
