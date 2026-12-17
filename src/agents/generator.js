@@ -63,7 +63,7 @@ function cleanIdea(raw) {
     whyItWorks: str(raw?.whyItWorks),
   };
   const { clip } = idea;
-  const complete = idea.overlayText && clip.source && clip.startCue && clip.endCue && clip.searchQuery && mode && (mode === 'clip_audio' || music);
+  const complete = idea.overlayText && clip.source && clip.startCue && clip.endCue && clip.description && clip.searchQuery && mode && (mode === 'clip_audio' || music);
   return complete ? idea : null;
 }
 

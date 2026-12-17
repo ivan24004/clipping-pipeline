@@ -61,6 +61,7 @@ test('incomplete ideas do not count, and a short or unparseable reply is asked f
     idea('music_over_clip', { audio: { mode: 'music_over_clip', music: null } }),
     idea('music_over_clip', { clip: { ...clip, searchQuery: ' ' } }),
     idea('music_over_clip', { clip: { ...clip, endCue: '' } }),
+    idea('music_over_clip', { clip: { ...clip, description: '' } }),
     idea('music_over_clip', { overlayText: '' }),
     idea('music_over_clip', { audio: { mode: 'vibes', music: song } }),
   ];
