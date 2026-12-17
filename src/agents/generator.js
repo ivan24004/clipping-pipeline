@@ -34,7 +34,7 @@ function cleanIdea(raw) {
     caption: str(raw.caption),
     refines: str(raw.refines) || null,
   };
-  const hasSection = idea.clip.section.startCue && idea.clip.section.description;
+  const hasSection = idea.clip.section.startCue && idea.clip.section.endCue && idea.clip.section.description;
   // A music mode needs a song; clip_audio needs none.
   const audioOk = mode === 'clip_audio' || (mode && music);
   return idea.overlayText && idea.clip.source && hasSection && audioOk ? idea : null;

@@ -61,6 +61,7 @@ test('generator drops duplicates and incomplete ideas, allows no music, then top
             { title: 'd', overlayText: 'Already seen', clip: clip(), audio },
             { title: 'e', overlayText: 'No section', clip: { source: 'Clue', type: 'movie' }, audio },
             { title: 'ok', overlayText: 'No music needed', clip: { ...clip('Community', 'tv'), season: 2, episode: 14 }, audio: { mode: 'clip_audio', music: { track: 'ignored', artist: 'x' } } },
+            { title: 'e2', overlayText: 'No end cue', clip: { ...clip(), section: { ...clip().section, endCue: ' ' } }, audio },
             { title: 'g', overlayText: 'Music mode without a song', clip: clip(), audio: { mode: 'music_over_clip', music: null } },
             { title: 'h', overlayText: 'No artist', clip: clip(), audio: { mode: 'music_only', music: { track: 'Song' } } },
             { title: 'i', overlayText: 'Unknown mode', clip: clip(), audio: { mode: 'vibes', music: null } },
