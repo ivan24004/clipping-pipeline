@@ -21,7 +21,7 @@ export function renderReport({ niche, final, usage, options }) {
       '',
       `- **On-screen text:** ${idea.overlayText}`,
       `- **Clip:** ${idea.clip.source} (${idea.clip.type}): ${idea.clip.scene}`,
-      `- **Music:** ${idea.music}`,
+      `- **Music:** ${idea.music.track} by ${idea.music.artist} (${idea.music.version})`,
       `- **Caption:** ${idea.caption}`,
       `- **Estimated chance of hitting target:** ${idea.final.viralProbability}%`,
       `- **Why:** ${idea.final.rationale}`,

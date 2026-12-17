@@ -15,8 +15,8 @@ export function createMockLlm() {
             return {
               title: `Mock idea ${n}`,
               overlayText: `Mock overlay text ${n}`,
-              clip: { source: `Mock Movie ${n % 7}`, type: 'movie', scene: 'Placeholder scene' },
-              music: 'Upbeat placeholder',
+              clip: { source: `Mock Movie ${n % 7}`, type: 'movie', scene: `Placeholder character says line ${n} in the final act` },
+              music: { track: `Mock Song ${n % 5}`, artist: 'Mock Artist', version: 'original' },
               caption: `Mock caption ${n}`,
               refines: null,
             };

@@ -87,7 +87,7 @@ Set `PUBLIC_BASE_URL` in `.env` to the tunnel's HTTPS origin (e.g. `https://abc1
 
 ## Reel Idea Agents
 
-`npm run ideas` runs two LLM agents in a feedback loop to produce Reel ideas for a niche. Every idea is an existing movie / TV / stream clip plus an on-screen text overlay and background music (no AI-generated footage).
+`npm run ideas` runs two LLM agents in a feedback loop to produce Reel ideas for a niche. Every idea is a named scene from an existing movie / TV show / stream, an on-screen text overlay, and a specific existing song or an existing remix of one (no AI-generated footage or music). Ideas without a named scene or a song title and artist are discarded before evaluation.
 
 1. The **idea generator** proposes 100 ideas (4 parallel batches of 25).
 2. The **evaluator** estimates each idea's chance of reaching the viral target (default 100K views / 20K likes / 20K shares), then ranks and comments on the best 20.

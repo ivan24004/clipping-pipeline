@@ -39,19 +39,27 @@ test('full loop: 5 rounds of 100 ideas, top 20 commented each round, final 10', 
   fs.rmSync(outDir, { recursive: true, force: true });
 });
 
-test('generator drops duplicates and malformed ideas, then tops up', async () => {
+const scene = 'Wadsworth re-enacts the whole evening at a sprint in the final act';
+const music = { track: 'Yakety Sax', artist: 'Boots Randolph' };
+
+test('generator drops duplicates, vague scenes, and ideas without a real song, then tops up', async () => {
   let call = 0;
   const llm = {
     async complete({ meta }) {
       call += 1;
       const ideas = call === 1
         ? [
-            { title: 'a', overlayText: 'Same text', clip: { source: 'Jumanji', type: 'movie', scene: 's' } },
-            { title: 'b', overlayText: 'same TEXT!', clip: { source: 'Jumanji', type: 'movie', scene: 's' } },
-            { title: 'c', overlayText: '', clip: { source: 'X' } },
-            { title: 'd', overlayText: 'Already seen', clip: { source: 'Clue', type: 'movie', scene: 's' } },
+            { title: 'a', overlayText: 'Same text', clip: { source: 'Jumanji', type: 'movie', scene }, music },
+            { title: 'b', overlayText: 'same TEXT!', clip: { source: 'Jumanji', type: 'movie', scene }, music },
+            { title: 'c', overlayText: '', clip: { source: 'X', scene }, music },
+            { title: 'd', overlayText: 'Already seen', clip: { source: 'Clue', type: 'movie', scene }, music },
+            { title: 'e', overlayText: 'Vague scene', clip: { source: 'Clue', type: 'movie', scene: 'Find a scene where someone argues' }, music },
+            { title: 'f', overlayText: 'Editor decides', clip: { source: 'Clue', type: 'movie', scene: 'Any episode with a game night' }, music },
+            { title: 'f2', overlayText: 'Unnamed episode', clip: { source: 'Clue', type: 'tv', scene: 'the episode where Leslie is overwhelmed' }, music },
+            { title: 'g', overlayText: 'Mood only music', clip: { source: 'Clue', type: 'movie', scene }, music: 'tense strings' },
+            { title: 'h', overlayText: 'No artist', clip: { source: 'Clue', type: 'movie', scene }, music: { track: 'Song' } },
           ]
-        : Array.from({ length: meta.count }, (_, i) => ({ title: `t${i}`, overlayText: `fresh ${call}-${i}`, clip: { source: 'Clue', type: 'weird', scene: 's' } }));
+        : Array.from({ length: meta.count }, (_, i) => ({ title: `t${i}`, overlayText: `fresh ${call}-${i}`, clip: { source: 'Clue', type: 'weird', scene }, music }));
       return { text: `Here you go:\n\`\`\`json\n${JSON.stringify({ ideas })}\n\`\`\``, usage: {} };
     },
   };
@@ -60,12 +68,13 @@ test('generator drops duplicates and malformed ideas, then tops up', async () =>
   assert.deepEqual(ideas.map((i) => i.id), ['r1-001', 'r1-002', 'r1-003', 'r1-004']);
   assert.equal(ideas[0].overlayText, 'Same text');
   assert.equal(ideas[1].clip.type, 'unknown');
+  assert.deepEqual(ideas[0].music, { track: 'Yakety Sax', artist: 'Boots Randolph', version: 'original' });
 });
 
 test('generator keeps non-Latin overlay text', async () => {
   const llm = {
     async complete() {
-      const ideas = ['負けた時の顔', 'ルールを読まない友達'].map((overlayText) => ({ title: 't', overlayText, clip: { source: 'Clue', type: 'movie', scene: 's' } }));
+      const ideas = ['負けた時の顔', 'ルールを読まない友達'].map((overlayText) => ({ title: 't', overlayText, clip: { source: 'Clue', type: 'movie', scene }, music }));
       return { text: JSON.stringify({ ideas }), usage: {} };
     },
   };
