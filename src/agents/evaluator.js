@@ -20,12 +20,12 @@ function pickKnown(list, byId, limit, map) {
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 const int = (v) => (Number.isInteger(v) ? v : null);
 
-// Compares links ignoring the fragment, tracking parameters, and a trailing slash.
+// Compares links ignoring the fragment, tracking parameters, a trailing slash, host case, and the case of percent escapes.
 function urlKey(url) {
   try {
     const u = new URL(url);
     for (const k of [...u.searchParams.keys()]) if (k.startsWith('utm_')) u.searchParams.delete(k);
-    return `${u.host.replace(/^www\./, '').toLowerCase()}${u.pathname.replace(/\/+$/, '')}${u.search}`;
+    return `${u.host.replace(/^www\./, '').toLowerCase()}${`${u.pathname.replace(/\/+$/, '')}${u.search}`.replace(/%[0-9a-f]{2}/gi, (m) => m.toUpperCase())}`;
   } catch {
     return null;
   }
