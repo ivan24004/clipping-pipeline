@@ -84,7 +84,7 @@ test('render arguments follow the audio mode and text layout', () => {
   const musicOnly = graph(buildRenderArgs({ ...base, mode: 'music_only', musicPath: 'song.m4a' }));
   assert.match(musicOnly, /\[1:a\]aresample=44100,afade/);
   assert.ok(!musicOnly.includes('[0:a]'));
-  assert.match(graph(buildRenderArgs({ ...base, mode: 'music_over_clip', musicPath: 'song.m4a' })), /\[0:a\].*\[1:a\]aresample=44100,volume=0.35\[ma\];\[ca\]\[ma\]amix=inputs=2:duration=first/);
+  assert.match(graph(buildRenderArgs({ ...base, mode: 'music_over_clip', musicPath: 'song.m4a' })), /\[0:a\]loudnorm=I=-16:.*\[ca\];\[1:a\]loudnorm=I=-20:.*\[ma\];\[ca\]\[ma\]amix=inputs=2:duration=first:normalize=0,alimiter/);
   // A silent source with no song still gets an audio track, and a vertical source keeps the text in the safe area.
   const silent = buildRenderArgs({ ...base, mode: 'clip_audio', source: { width: 1080, height: 1920, hasAudio: false } });
   assert.ok(silent.includes('anullsrc=r=44100:cl=stereo'));

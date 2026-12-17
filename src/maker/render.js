@@ -49,7 +49,10 @@ export async function probe(file, { ffprobe = 'ffprobe', exec = run } = {}) {
 const esc = (s) => String(s).replace(/\\/g, '/').replace(/([:'])/g, '\\$1');
 
 // `textFiles` holds one file per text line (so the text itself never needs escaping).
-export function buildRenderArgs({ videoPath, musicPath = null, outputPath, start, end, mode, source, textFiles, fontSize, fontFile = null, musicVolume = 0.35 }) {
+// Loudness of the clip's own sound when a song is mixed in (LUFS); the song sits `musicBelowClip` LU under it.
+const CLIP_LUFS = -16;
+
+export function buildRenderArgs({ videoPath, musicPath = null, outputPath, start, end, mode, source, textFiles, fontSize, fontFile = null, musicBelowClip = 4 }) {
   const duration = Number((end - start).toFixed(2));
   const fgH = Math.min(H, Math.round((W * source.height) / source.width / 2) * 2);
   const fgTop = (H - fgH) / 2;
@@ -71,7 +74,11 @@ export function buildRenderArgs({ videoPath, musicPath = null, outputPath, start
   const inputs = ['-ss', String(start), '-t', String(duration), '-i', videoPath];
   let audio;
   if (useMusic) inputs.push('-t', String(duration), '-i', musicPath);
-  if (useMusic && useClip) audio = `[0:a]aresample=44100[ca];[1:a]aresample=44100,volume=${musicVolume}[ma];[ca][ma]amix=inputs=2:duration=first,volume=2,${fade}[a]`;
+  // Both tracks are brought to a set loudness first, so neither drowns the other whatever the levels of the source files.
+  if (useMusic && useClip) {
+    const level = (lufs) => `loudnorm=I=${lufs}:TP=-2:LRA=11,aresample=44100,aformat=channel_layouts=stereo`;
+    audio = `[0:a]${level(CLIP_LUFS)}[ca];[1:a]${level(CLIP_LUFS - musicBelowClip)}[ma];[ca][ma]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.9,${fade}[a]`;
+  }
   else if (useMusic) audio = `[1:a]aresample=44100,${fade}[a]`;
   else if (useClip) audio = `[0:a]aresample=44100,${fade}[a]`;
   else {
