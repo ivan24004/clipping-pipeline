@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { captionWords, findSection, locatePhrase, quotedLines, subtitleLines } from '../src/maker/match.js';
 import { findSong, searchClips } from '../src/maker/sources.js';
-import { MAX_TEXT_WIDTH, buildRenderArgs, fitFontSize, layoutText, renderReel } from '../src/maker/render.js';
+import { MAX_TEXT_WIDTH, buildRenderArgs, fitFontSize, layoutText, probe, renderReel } from '../src/maker/render.js';
 import { loadIdeas, makeReel } from '../src/maker/make.js';
 import { cuesToCaptions, findQuoteClip, parseGiphy, parseTenor, pickGif } from '../src/maker/libraries.js';
 import { createUsageTracker } from '../src/agents/llm.js';
@@ -316,4 +316,10 @@ test('makeReel uses a library clip before searching YouTube', async () => {
   broken.sources.findLibraryClip = async () => { throw new Error('site down'); };
   assert.equal((await makeReel({ idea: idea({ mode: 'clip_audio', music: null }), outDir, ...broken })).clip.url, 'right');
   fs.rmSync(outDir, { recursive: true, force: true });
+});
+
+test('probe reports a sideways-stored video in the shape it is shown', async () => {
+  const exec = async () => JSON.stringify({ format: { duration: '5' }, streams: [{ codec_type: 'video', width: 1920, height: 1080, side_data_list: [{ rotation: -90 }] }] });
+  const info = await probe('phone.mp4', { exec });
+  assert.deepEqual([info.width, info.height], [1080, 1920]);
 });

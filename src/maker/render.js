@@ -51,9 +51,12 @@ export async function probe(file, { ffprobe = 'ffprobe', exec = run } = {}) {
   const info = JSON.parse(await exec(ffprobe, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file]));
   const video = (info.streams || []).find((s) => s.codec_type === 'video');
   if (!video) throw new Error(`No video stream in ${file}`);
+  // A phone video stored sideways is turned upright by ffmpeg, so its shape is reported as shown.
+  const rotation = Number(video.side_data_list?.find((d) => d.rotation != null)?.rotation ?? video.tags?.rotate ?? 0);
+  const sideways = Math.abs(rotation) % 180 === 90;
   return {
-    width: video.width,
-    height: video.height,
+    width: sideways ? video.height : video.width,
+    height: sideways ? video.width : video.height,
     duration: Number(info.format?.duration) || null,
     hasAudio: (info.streams || []).some((s) => s.codec_type === 'audio'),
   };
