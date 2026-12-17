@@ -85,28 +85,25 @@ Set `PUBLIC_BASE_URL` in `.env` to the tunnel's HTTPS origin (e.g. `https://abc1
 5. Look up your linked Facebook Page ID (`GET /me/accounts`) and then query `GET /{page-id}?fields=instagram_business_account` to obtain your `IG_USER_ID`.
 6. Set `IG_ACCESS_TOKEN` and `IG_USER_ID` in `.env`.
 
-## Reel Idea Agents
+## Reel Idea Generator
 
-`npm run ideas` runs two LLM agents in a feedback loop to produce Reel ideas for a niche. Every idea is a clip from an existing movie / TV show / stream plus an on-screen text overlay (no AI-generated footage or music).
+`npm run ideas` asks one LLM, in a single call, for Reel ideas for a niche. Every idea is a clip from an existing movie / TV show / stream plus an on-screen text overlay and optionally an existing song (no AI-generated footage or music).
 
-The agents exchange JSON whose shape is enforced by the model API (OpenAI structured outputs, or a forced tool call on Anthropic) using the schemas in `src/agents/schemas.js`; set `LLM_ENFORCE_SCHEMA=false` for endpoints that do not support this.
+By default it returns 9 ideas, 3 for each audio mode:
 
-1. The **idea generator** proposes 100 ideas (4 parallel batches of 25). Each has the on-screen text, a caption, a broad `scene` (what kind of scene the text needs, plus optional source hints), and `audio`: a `mode` of `clip_audio` (the clip's own sound, no music), `music_over_clip`, or `music_only` (clip muted), and a `musicIdea` for the music modes. It does not name exact episodes or quotes.
-2. The **evaluator** estimates each idea's chance of reaching the viral target (default 100K views / 20K likes / 20K shares), then ranks and comments on the best 20.
-3. For each of those 20 the evaluator looks for real footage that matches: it returns a `clip` (source, type, season / episode / episode title, and a `section` with start cue, end cue, description, approximate timestamp) that can be handed to another agent, and a real song (`audio.music`: track, artist, version) when the idea wants music. Ideas with no real scene are dropped; a music idea with no song falls back to `clip_audio`.
-4. The comments, the scenes found, and the evaluator's guidance feed the next round. This repeats 5 times.
-5. The evaluator picks the final 10 from all shortlisted ideas for human review.
+- `music_only`: the clip is muted and only the song plays.
+- `clip_audio`: only the clip's own sound; `music` is `null`.
+- `music_over_clip`: the song is layered over the clip's sound.
 
-### Web search
-
-`npm run ideas -- --web-search` (or `IDEA_WEB_SEARCH=true`) lets the evaluator search the web in step 3 instead of relying on the model's memory. A scene is then kept only if its `clip.sourceUrl` is a page the search actually returned, and the queries used are saved with each idea (`match.queries`). The generator never searches. This uses the OpenAI Responses API `web_search` tool (`LLM_PROVIDER=openai` only), makes one search-enabled call per shortlisted idea, and search calls may be billed separately from tokens. The linked page is not checked against the quoted lines, so a human still needs to verify each clip.
+Each idea has the `overlayText`, a `clip` (source, type, season / episode / episode title when the model is sure, start cue, end cue, description, and the `searchQuery` that should find it), `audio` (`mode` and `music`: track, artist, version), a `caption`, and `whyItWorks`. The reply's shape is enforced by the model API (OpenAI structured outputs, or a forced tool call on Anthropic) using the schema in `src/agents/schemas.js`; set `LLM_ENFORCE_SCHEMA=false` for endpoints that do not support this.
 
 ```bash
-npm run ideas -- --niche boardgames            # full run: 5 x 100 ideas -> top 10
-npm run ideas -- --dry-run --rounds 2 --ideas 10 --top 3 --final 2   # offline smoke test, no API key
+npm run ideas -- --niche boardgames            # 9 ideas, 3 per audio mode
+npm run ideas -- --niche breakup --per-mode 5  # 15 ideas
+npm run ideas -- --dry-run                     # offline smoke test, no API key
 ```
 
-Output goes to `data/idea-runs/<niche>-<timestamp>/`: `round-N.json` (all ideas, shortlist, comments), `final.json`, and `report.md`.
+Output goes to `data/idea-runs/<niche>-<timestamp>/`: `ideas.json` (structured, for handing to a clip-finding step) and `report.md`.
 
 ### Configuration
 
@@ -114,14 +111,13 @@ Set `LLM_API_KEY` and `LLM_MODEL` in `.env`. `LLM_PROVIDER=openai` works with an
 
 ### Cost
 
-A full run makes 126 LLM calls (20 generator, 6 evaluator, 100 scene lookups). With web search, each lookup costs roughly 10K tokens, so raise `IDEA_MAX_TOTAL_TOKENS` or lower `--top`. To keep it cheap, set `IDEA_GENERATOR_MODEL` to a small model and `IDEA_EVALUATOR_MODEL` to a stronger one; the generator produces most of the tokens. The run aborts if it exceeds `IDEA_MAX_TOTAL_TOKENS` (default 1,500,000) or `IDEA_MAX_COST_USD` (needs the `IDEA_*_PRICE` values, in USD per 1M tokens, plus `IDEA_WEB_SEARCH_PRICE`, in USD per 1,000 searches, when web search is on). The report shows tokens used and, when prices are set, cost.
+A run is one call of roughly 3,000 tokens for 9 ideas (a second call only if the reply is unusable), so a strong model is affordable and names much more recognizable, findable scenes than a small one. The run aborts if it exceeds `IDEA_MAX_TOTAL_TOKENS` (default 200,000) or `IDEA_MAX_COST_USD` (needs `LLM_INPUT_PRICE` and `LLM_OUTPUT_PRICE`, in USD per 1M tokens). The report shows tokens used and, when prices are set, cost.
 
 ### Adding a Niche
 
-Copy `src/agents/niches/boardgames.json` to a new file, edit `id`, `name`, `audience`, `tone`, `themes`, `clipSources`, `avoid`, and optionally `viralTarget`, then run `npm run ideas -- --niche <id>` (or pass a path to any `.json` file).
+Copy `src/agents/niches/boardgames.json` to a new file and edit `id`, `name`, `topic` (what the on-screen text must be about), `audience`, `tone`, and optionally `themes`, `clipSources`, and `avoid`, then run `npm run ideas -- --niche <id>` (or pass a path to any `.json` file). The audience and tone also set the voice: `breakup.json` targets under-30s and gets lowercase, slang-heavy text.
 
 ### Caveats
 
-- Virality percentages are model estimates, not calibrated predictions.
-- Models can cite scenes that do not exist. Confirm each clip before editing.
+- Clips and songs come from the model's memory and are not checked; models can cite scenes that do not exist. Confirm each clip before editing.
 - Reusing movie, TV, and stream footage and commercial music can trigger copyright claims; check rights for each clip and track.

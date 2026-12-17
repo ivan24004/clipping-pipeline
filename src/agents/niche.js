@@ -4,8 +4,6 @@ import { fileURLToPath } from 'node:url';
 
 const NICHES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'niches');
 
-export const DEFAULT_VIRAL_TARGET = { views: 100_000, likes: 20_000, shares: 20_000 };
-
 export function normalizeNiche(raw) {
   for (const key of ['id', 'name', 'audience']) {
     if (!raw?.[key] || typeof raw[key] !== 'string') throw new Error(`Niche config is missing "${key}"`);
@@ -17,12 +15,13 @@ export function normalizeNiche(raw) {
   return {
     id: raw.id,
     name: raw.name,
+    // What the on-screen text must be about; defaults to the niche name.
+    topic: typeof raw.topic === 'string' && raw.topic.trim() ? raw.topic.trim() : raw.name.toLowerCase(),
     audience: raw.audience,
     tone: raw.tone || 'Relatable and entertaining',
     themes: list(raw.themes),
     clipSources: list(raw.clipSources),
     avoid: list(raw.avoid),
-    viralTarget: { ...DEFAULT_VIRAL_TARGET, ...(raw.viralTarget || {}) },
   };
 }
 

@@ -1,55 +1,45 @@
 #!/usr/bin/env node
 import 'dotenv/config';
+import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createLlmClient, createUsageTracker, loadLlmConfig } from './llm.js';
 import { createMockLlm } from './mockLlm.js';
 import { loadNiche } from './niche.js';
-import { DEFAULT_LOOP, runIdeaLoop } from './loop.js';
+import { generateIdeas, renderReport } from './generator.js';
 
 const { values } = parseArgs({
   options: {
     niche: { type: 'string', default: 'boardgames' },
-    rounds: { type: 'string' },
-    ideas: { type: 'string' },
-    top: { type: 'string' },
-    final: { type: 'string' },
+    'per-mode': { type: 'string', default: '3' },
     out: { type: 'string' },
-    'web-search': { type: 'boolean', default: false },
     'dry-run': { type: 'boolean', default: false },
     help: { type: 'boolean', default: false },
   },
 });
 
 if (values.help) {
-  console.log(`Usage: npm run ideas -- [--niche boardgames|path/to/niche.json] [--rounds ${DEFAULT_LOOP.rounds}] [--ideas ${DEFAULT_LOOP.ideasPerRound}] [--top ${DEFAULT_LOOP.topK}] [--final ${DEFAULT_LOOP.finalK}] [--web-search] [--out dir] [--dry-run]`);
+  console.log('Usage: npm run ideas -- [--niche boardgames|breakup|path/to/niche.json] [--per-mode 3] [--out dir] [--dry-run]');
   process.exit(0);
 }
 
-const int = (v, name) => {
-  if (v === undefined) return undefined;
-  const n = Number(v);
-  if (!Number.isInteger(n) || n < 1) throw new Error(`--${name} must be a positive integer`);
-  return n;
-};
-
 try {
+  const perMode = Number(values['per-mode']);
+  if (!Number.isInteger(perMode) || perMode < 1 || perMode > 20) throw new Error('--per-mode must be an integer from 1 to 20');
   const niche = loadNiche(values.niche);
   const llmConfig = loadLlmConfig();
   const llm = values['dry-run'] ? createMockLlm() : createLlmClient(llmConfig);
   const tracker = createUsageTracker(llmConfig);
-  const options = Object.fromEntries(Object.entries({
-    rounds: int(values.rounds, 'rounds'),
-    ideasPerRound: int(values.ideas, 'ideas'),
-    topK: int(values.top, 'top'),
-    finalK: int(values.final, 'final'),
-    webSearch: values['web-search'] || llmConfig.webSearch || undefined,
-  }).filter(([, v]) => v !== undefined));
-  if (options.webSearch && !values['dry-run'] && llmConfig.provider !== 'openai') throw new Error('Web search is only supported with LLM_PROVIDER=openai');
   const outDir = path.resolve(values.out || path.join('data', 'idea-runs', `${niche.id}-${new Date().toISOString().replace(/[:.]/g, '-')}`));
 
-  const result = await runIdeaLoop({ llm, tracker, niche, options, outDir, log: console.log });
-  console.log(`\n${result.report}`);
+  const ideas = await generateIdeas({ llm, tracker, niche, perMode });
+  const usage = tracker.summary();
+  const model = values['dry-run'] ? 'mock' : llmConfig.model;
+  const report = renderReport({ niche, ideas, usage, model });
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, 'ideas.json'), JSON.stringify({ niche: niche.id, model, usage, ideas }, null, 2));
+  fs.writeFileSync(path.join(outDir, 'report.md'), report);
+  console.log(report);
   console.log(`Saved to ${outDir}`);
 } catch (err) {
   console.error(`Error: ${err.message}`);

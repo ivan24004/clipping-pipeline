@@ -15,55 +15,31 @@ export function loadLlmConfig(env = process.env) {
     provider,
     apiKey: env.LLM_API_KEY || '',
     baseUrl: (env.LLM_BASE_URL || (provider === 'anthropic' ? 'https://api.anthropic.com/v1' : 'https://api.openai.com/v1')).replace(/\/+$/, ''),
-    models: {
-      generator: env.IDEA_GENERATOR_MODEL || env.LLM_MODEL || '',
-      evaluator: env.IDEA_EVALUATOR_MODEL || env.LLM_MODEL || '',
-    },
+    model: env.LLM_MODEL || '',
     // USD per 1M tokens; optional, only used for cost reporting and the USD budget.
-    prices: {
-      generator: { input: num('IDEA_GENERATOR_INPUT_PRICE'), output: num('IDEA_GENERATOR_OUTPUT_PRICE') },
-      evaluator: { input: num('IDEA_EVALUATOR_INPUT_PRICE'), output: num('IDEA_EVALUATOR_OUTPUT_PRICE') },
-      // USD per 1,000 web searches.
-      search: num('IDEA_WEB_SEARCH_PRICE'),
-    },
+    prices: { input: num('LLM_INPUT_PRICE'), output: num('LLM_OUTPUT_PRICE') },
     maxCostUsd: num('IDEA_MAX_COST_USD'),
-    maxTotalTokens: num('IDEA_MAX_TOTAL_TOKENS') ?? 1_500_000,
-    webSearch: /^(1|true|on|yes)$/i.test(env.IDEA_WEB_SEARCH || ''),
-    // Enforce the agents' JSON schemas at the API; turn off for endpoints without structured outputs.
+    maxTotalTokens: num('IDEA_MAX_TOTAL_TOKENS') ?? 200_000,
+    // Enforce the JSON schema at the API; turn off for endpoints without structured outputs.
     enforceSchema: !/^(0|false|off|no)$/i.test(env.LLM_ENFORCE_SCHEMA || ''),
   };
 }
 
 export function createUsageTracker({ prices = {}, maxCostUsd = null, maxTotalTokens = null } = {}) {
-  const byAgent = {};
+  const u = { calls: 0, inputTokens: 0, outputTokens: 0 };
   const tracker = {
-    record(agent, { inputTokens = 0, outputTokens = 0, searches = 0 }) {
-      const u = (byAgent[agent] ||= { calls: 0, inputTokens: 0, outputTokens: 0, searches: 0 });
-      u.searches += searches;
+    record({ inputTokens = 0, outputTokens = 0 }) {
       u.calls += 1;
       u.inputTokens += inputTokens;
       u.outputTokens += outputTokens;
     },
     summary() {
-      let totalTokens = 0;
-      let searches = 0;
-      let costUsd = 0;
-      let costKnown = true;
-      for (const [agent, u] of Object.entries(byAgent)) {
-        totalTokens += u.inputTokens + u.outputTokens;
-        searches += u.searches;
-        const p = prices[agent];
-        if (p && p.input != null && p.output != null) {
-          costUsd += (u.inputTokens * p.input + u.outputTokens * p.output) / 1e6;
-        } else {
-          costKnown = false;
-        }
-      }
-      if (searches) {
-        if (prices.search != null) costUsd += (searches * prices.search) / 1000;
-        else costKnown = false;
-      }
-      return { byAgent, totalTokens, searches, costUsd: costKnown ? Number(costUsd.toFixed(4)) : null };
+      const priced = prices.input != null && prices.output != null;
+      return {
+        ...u,
+        totalTokens: u.inputTokens + u.outputTokens,
+        costUsd: priced ? Number(((u.inputTokens * prices.input + u.outputTokens * prices.output) / 1e6).toFixed(4)) : null,
+      };
     },
     assertWithinBudget() {
       const s = tracker.summary();
@@ -95,52 +71,17 @@ async function postJson(url, headers, body, fetchImpl) {
   return JSON.parse(text);
 }
 
-// Returns { complete({ agent, system, user, maxTokens, schema }) -> { text, usage } }.
+// Returns { complete({ system, user, maxTokens, schema }) -> { text, usage } }.
 // `schema` ({ name, schema }) makes the API constrain the reply to that JSON Schema.
-// `webSearch` lets the model search the web before answering (OpenAI Responses API only).
 export function createLlmClient(config, { fetchImpl = globalThis.fetch, maxRetries = 3, retryBaseMs = 2000 } = {}) {
   if (!config.apiKey) throw new Error('LLM_API_KEY is not set');
+  if (!config.model) throw new Error('LLM_MODEL is not set');
+  const { model } = config;
 
-  async function callOnce({ agent, system, user, maxTokens, schema, webSearch }) {
+  async function callOnce({ system, user, maxTokens, schema }) {
     const enforced = config.enforceSchema !== false && schema ? schema : null;
     // Without API enforcement the schema is still stated, so the model knows the JSON shape to return.
     if (schema && !enforced) user = `${user}\n\nRespond with JSON only, matching this JSON Schema:\n${JSON.stringify(schema.schema)}`;
-    const model = config.models[agent];
-    if (!model) throw new Error(`No model configured for "${agent}" (set LLM_MODEL or IDEA_${agent.toUpperCase()}_MODEL)`);
-    if (webSearch) {
-      if (config.provider !== 'openai') throw new Error('Web search is only supported with LLM_PROVIDER=openai');
-      const data = await postJson(
-        `${config.baseUrl}/responses`,
-        { authorization: `Bearer ${config.apiKey}` },
-        {
-          model,
-          instructions: system,
-          input: user,
-          // Search results and tool turns count against the output budget.
-          max_output_tokens: maxTokens * 2,
-          tools: [{ type: 'web_search' }],
-          tool_choice: 'required',
-          include: ['web_search_call.action.sources'],
-          ...(enforced && { text: { format: { type: 'json_schema', name: enforced.name, strict: true, schema: enforced.schema } } }),
-        },
-        fetchImpl,
-      );
-      const output = data.output || [];
-      const calls = output.filter((o) => o.type === 'web_search_call');
-      return {
-        // What was searched and which pages came back, so callers can check cited links against them.
-        search: {
-          queries: calls.flatMap((o) => o.action?.queries || (o.action?.query ? [o.action.query] : [])),
-          urls: calls.flatMap((o) => [...(o.action?.sources || []).map((s) => s.url), o.action?.url]).filter(Boolean),
-        },
-        text: output.filter((o) => o.type === 'message').flatMap((o) => o.content || []).filter((c) => c.type === 'output_text').map((c) => c.text).join(''),
-        usage: {
-          inputTokens: data.usage?.input_tokens || 0,
-          outputTokens: data.usage?.output_tokens || 0,
-          searches: calls.length,
-        },
-      };
-    }
     if (config.provider === 'anthropic') {
       const data = await postJson(
         `${config.baseUrl}/messages`,
@@ -217,14 +158,13 @@ export async function completeJson({ llm, tracker, request, validate = (v) => v,
   let lastErr;
   for (let attempt = 0; attempt <= jsonRetries; attempt += 1) {
     tracker?.assertWithinBudget();
-    const res = await llm.complete(request);
-    const { text, usage } = res;
-    tracker?.record(request.agent, usage || {});
+    const { text, usage } = await llm.complete(request);
+    tracker?.record(usage || {});
     try {
-      return validate(parseJsonResponse(text), res);
+      return validate(parseJsonResponse(text));
     } catch (err) {
       lastErr = err;
     }
   }
-  throw new Error(`${request.agent} returned unusable output: ${lastErr.message}`);
+  throw new Error(`LLM returned unusable output: ${lastErr.message}`);
 }

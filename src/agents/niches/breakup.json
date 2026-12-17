@@ -1,0 +1,11 @@
+{
+  "id": "breakup",
+  "name": "Relatable post-breakup memes",
+  "topic": "life after a breakup",
+  "audience": "People under 30 (Gen Z and younger millennials) who are going through or remember a breakup, and the friends they send memes to",
+  "tone": "Relatable, self-deprecating, funny first and a little bittersweet; never bitter or cruel toward an ex. Written the way under-30s actually text and post: lowercase, casual, current slang",
+  "avoid": [
+    "bitterness or cruelty toward an ex",
+    "anything requiring AI-generated video, images, or voiceover"
+  ]
+}
