@@ -258,6 +258,7 @@ test('GIF libraries: results are parsed and the pick must name the show', () => 
 });
 
 test('clip.cafe: the clip must be from the right title and contain the quoted line', async () => {
+  assert.equal(cuesToCaptions('1\n00:00:01,000 --> 00:00:02,000\n<i>You &amp; me</i>\n').events[0].segs[0].utf8, 'You & me');
   assert.deepEqual(cuesToCaptions('WEBVTT\n\n00:00:01.500 --> 00:00:03.500\nThe limit does\nnot exist\n'), { events: [{ tStartMs: 1500, dDurationMs: 2000, segs: [{ utf8: 'The limit does not exist' }] }] });
   const page = (file) => `"name": "Clip", "contentUrl": "https://clip.cafe/videos/${file}.mp4" "contentUrl": "https://clip.cafe/vtt/${file}-en.vtt"`;
   const pages = {

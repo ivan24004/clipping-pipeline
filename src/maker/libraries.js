@@ -94,6 +94,7 @@ export async function findGif(idea, dir, { fetchImpl = globalThis.fetch, ffmpeg 
   return null;
 }
 
+const ESCAPES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&nbsp;': ' ', '&lrm;': '', '&rlm;': '' };
 const seconds = (stamp) => stamp.split(':').reduce((total, part) => total * 60 + Number(part.replace(',', '.')), 0);
 
 // WebVTT or SRT cues in the same shape as YouTube's json3 captions.
@@ -103,7 +104,7 @@ export function cuesToCaptions(text) {
     const lines = block.split('\n');
     const at = lines.findIndex((line) => line.includes('-->'));
     const times = at === -1 ? null : /([\d:.,]+)\s*-->\s*([\d:.,]+)/.exec(lines[at]);
-    const words = lines.slice(at + 1).join(' ').replace(/<[^>]*>/g, '').trim();
+    const words = lines.slice(at + 1).join(' ').replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|nbsp|lrm|rlm);/g, (e) => ESCAPES[e]).trim();
     if (!times || !words) continue;
     const start = seconds(times[1]);
     events.push({ tStartMs: Math.round(start * 1000), dDurationMs: Math.round((seconds(times[2]) - start) * 1000), segs: [{ utf8: words }] });
