@@ -157,5 +157,12 @@ export function loadIdeas(file) {
   const data = JSON.parse(fs.readFileSync(file, 'utf8'));
   const ideas = Array.isArray(data) ? data : data.ideas;
   if (!Array.isArray(ideas) || !ideas.length) throw new Error(`${file} has no ideas`);
+  // Ids become file and folder names.
+  const ids = new Set();
+  for (const idea of ideas) {
+    if (typeof idea?.id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(idea.id)) throw new Error(`Idea id ${JSON.stringify(idea?.id)} may only contain letters, digits, "-" and "_"`);
+    if (ids.has(idea.id)) throw new Error(`Duplicate idea id "${idea.id}"`);
+    ids.add(idea.id);
+  }
   return ideas;
 }

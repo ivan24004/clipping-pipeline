@@ -6,7 +6,7 @@ import path from 'node:path';
 import { captionWords, findSection, locatePhrase, quotedLines } from '../src/maker/match.js';
 import { findSong, searchClips } from '../src/maker/sources.js';
 import { buildRenderArgs, layoutText } from '../src/maker/render.js';
-import { makeReel } from '../src/maker/make.js';
+import { loadIdeas, makeReel } from '../src/maker/make.js';
 import { createUsageTracker } from '../src/agents/llm.js';
 
 // One caption event per line, with a word every 0.5s.
@@ -156,4 +156,19 @@ test('makeReel picks the candidate whose captions match and records what it used
   const notFound = await makeReel({ idea: idea({ mode: 'clip_audio', music: null }), outDir, llm: reply({ found: false, startSeconds: 0, endSeconds: 0 }), ...fakes({ videos, caps: { wrong: captions([[1, 'nothing relevant here']]) } }) });
   assert.equal(notFound.status, 'failed');
   fs.rmSync(outDir, { recursive: true, force: true });
+});
+
+test('idea ids must be safe file names and unique', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ideas-'));
+  const file = path.join(dir, 'ideas.json');
+  const write = (ids) => fs.writeFileSync(file, JSON.stringify({ ideas: ids.map((id) => ({ id })) }));
+  write(['idea-01', 'idea_02']);
+  assert.equal(loadIdeas(file).length, 2);
+  write(['../../escape']);
+  assert.throws(() => loadIdeas(file), /may only contain/);
+  write(['a', 'a']);
+  assert.throws(() => loadIdeas(file), /Duplicate idea id "a"/);
+  write([]);
+  assert.throws(() => loadIdeas(file), /has no ideas/);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
