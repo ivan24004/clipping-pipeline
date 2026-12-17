@@ -140,7 +140,7 @@ export async function makeReel({ idea, outDir, override = {}, llm = null, tracke
         musicPath = song.file || await sources.downloadFile(song.previewUrl, path.join(workDir, 'music.m4a'), opts);
         entry.music = { track: song.track, artist: song.artist, url: song.url || null };
       } else {
-        entry.notes.push(`Song not found: ${idea.audio.music.track} by ${idea.audio.music.artist}. The clip's own sound was used; rerun with --music <file>.`);
+        entry.notes.push(`Song not found: ${idea.audio.music.track} by ${idea.audio.music.artist}. ${source.hasAudio ? "The clip's own sound was used" : 'The clip is silent, so the video has no sound'}; rerun with --music <file>.`);
         mode = 'clip_audio';
       }
     }
