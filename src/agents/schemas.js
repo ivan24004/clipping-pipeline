@@ -42,7 +42,7 @@ export const ideasSchema = {
           },
         }),
         caption: str('Post caption'),
-        whyItWorks: str('One sentence: why this audience would share it'),
+        whyItWorks: str("One sentence: how the clip, text and song connect, and why this audience would share it"),
       }),
     },
   }),

@@ -24,6 +24,8 @@ export function ideasPrompt({ niche, perMode }) {
 Format: a 5-20 second vertical Reel made only of an existing clip from a real movie, TV show or stream, one on-screen text overlay, and optionally an existing song. Nothing AI-generated.
 - The text must be about ${niche.topic}. The clip can be any clip, about ${niche.topic} or not, as long as it fits the text.
 - Prefer clips and music that this audience is also likely to love (the films, shows, streams and artists it overlaps with).
+- One story: the clip, the text and the song must work as a single joke or moment. The text sets up the situation, the clip is the reaction or payoff to exactly that situation, and the song's mood or best-known lyric says the same thing. If any one of the three could be swapped out without weakening the idea, pick a different one. In whyItWorks, say in one sentence how the three connect.
+- With "music_over_clip" both the clip's dialogue and the song are heard together, so pick a clip whose spoken line matters and a song that supports that line without competing with it.
 - Voice: write the on-screen text and caption the way this audience actually posts, not like ad copy. If the audience is young, use the casual phrasing and current slang they use for this topic, only where it sounds natural; do not stack slang or use terms that are already dated.
 - The clip must be real and searchable: a well-known, specific scene that someone can find with one Google or YouTube search. Only name scenes, episodes and quotes you are confident exist; leave season/episode null when unsure instead of guessing.
 - Music must be an existing song (original, or a named existing remix / sped-up / slowed version).
