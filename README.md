@@ -96,6 +96,10 @@ The agents exchange JSON whose shape is enforced by the model API (OpenAI struct
 
 The evaluator marks each idea `findable` (could another agent find this exact section with only a Google search?) and only findable ideas are shortlisted.
 
+### Web search
+
+`npm run ideas -- --web-search` (or `IDEA_WEB_SEARCH=true`) lets the generator search the web before writing: it looks up scenes and songs, only proposes clips it confirmed with a search result, and records the confirming page in `clip.sourceUrl`. The overlay text and caption are still written by the model. This uses the OpenAI Responses API `web_search` tool (`LLM_PROVIDER=openai` only), generates in batches of 5 (`--batch` to change), uses several times more tokens, and search calls may be billed separately from tokens.
+
 1. The **idea generator** proposes 100 ideas (4 parallel batches of 25).
 2. The **evaluator** estimates each idea's chance of reaching the viral target (default 100K views / 20K likes / 20K shares), then ranks and comments on the best 20.
 3. Those comments and the evaluator's guidance feed the next round. This repeats 5 times.

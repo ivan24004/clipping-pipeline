@@ -15,6 +15,7 @@ const clip = obj({
   season: { ...nullable('integer'), description: 'TV season number; null for movies/streams or when unsure' },
   episode: { ...nullable('integer'), description: 'TV episode number; null for movies/streams or when unsure' },
   episodeTitle: { ...nullable('string'), description: 'Episode title, or the stream/video title and date; null when not applicable or unsure' },
+  sourceUrl: { ...nullable('string'), description: 'URL of a page you found by web search that confirms this scene (quote page, wiki, transcript, or the video itself); null when you did not search' },
   section: obj({
     startCue: str('Where the 5-20 second section starts: the named character and their quoted line, or the named character and their specific action'),
     endCue: str('Where the section ends: the named character and their quoted line or specific action'),

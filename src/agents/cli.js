@@ -15,13 +15,15 @@ const { values } = parseArgs({
     top: { type: 'string' },
     final: { type: 'string' },
     out: { type: 'string' },
+    batch: { type: 'string' },
+    'web-search': { type: 'boolean', default: false },
     'dry-run': { type: 'boolean', default: false },
     help: { type: 'boolean', default: false },
   },
 });
 
 if (values.help) {
-  console.log(`Usage: npm run ideas -- [--niche boardgames|path/to/niche.json] [--rounds ${DEFAULT_LOOP.rounds}] [--ideas ${DEFAULT_LOOP.ideasPerRound}] [--top ${DEFAULT_LOOP.topK}] [--final ${DEFAULT_LOOP.finalK}] [--out dir] [--dry-run]`);
+  console.log(`Usage: npm run ideas -- [--niche boardgames|path/to/niche.json] [--rounds ${DEFAULT_LOOP.rounds}] [--ideas ${DEFAULT_LOOP.ideasPerRound}] [--top ${DEFAULT_LOOP.topK}] [--final ${DEFAULT_LOOP.finalK}] [--batch ideas-per-call] [--web-search] [--out dir] [--dry-run]`);
   process.exit(0);
 }
 
@@ -42,6 +44,8 @@ try {
     ideasPerRound: int(values.ideas, 'ideas'),
     topK: int(values.top, 'top'),
     finalK: int(values.final, 'final'),
+    batchSize: int(values.batch, 'batch'),
+    webSearch: values['web-search'] || llmConfig.webSearch || undefined,
   }).filter(([, v]) => v !== undefined));
   const outDir = path.resolve(values.out || path.join('data', 'idea-runs', `${niche.id}-${new Date().toISOString().replace(/[:.]/g, '-')}`));
 

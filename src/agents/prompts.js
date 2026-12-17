@@ -24,9 +24,12 @@ What makes these go viral:
 - The clip is iconic enough to recognize with the sound off; when a song is used it is instantly recognizable and its best-known moment lines up with the punchline.
 - It works for people outside the niche and loops cleanly.`;
 
-export function generatorPrompt({ niche, count, feedback, avoidTitles }) {
+export function generatorPrompt({ niche, count, feedback, avoidTitles, webSearch = false }) {
   const system = `You are a short-form video idea generator for Instagram Reels.\n${nicheBlock(niche)}\n\n${FORMAT_RULES}`;
   const parts = [`Generate exactly ${count} distinct Reel ideas. Mix clip types within the niche's clip sources: where they allow movies, use them for at least a third, and include streams where a real, well-known moment fits.`];
+  if (webSearch) {
+    parts.push('You have web search. Use it before writing: look up candidate scenes (quote pages, episode guides, transcripts, clip uploads) to confirm who says what and in which episode, and look up songs that are popular on Reels right now or strongly tied to the scene. Only propose a clip you confirmed with a search result, and put the confirming page in clip.sourceUrl. The on-screen text and caption are your own writing; do not copy them from the web.');
+  }
   if (feedback) {
     parts.push(
       `Evaluator guidance from the previous round:\n${feedback.guidance || '(none)'}`,
@@ -48,7 +51,7 @@ function targetLine(niche) {
 const compactIdea = (i) => ({ id: i.id, title: i.title, overlayText: i.overlayText, clip: i.clip, audio: i.audio, caption: i.caption });
 
 export function evaluatorPrompt({ niche, ideas, topK }) {
-  const system = `You are a ruthless Instagram Reels virality evaluator.\n${nicheBlock(niche)}\n\n${FORMAT_RULES}\n\nYou estimate how likely each idea is to reach ${targetLine(niche)}. Judge hook strength in the first second, relatability, shareability ("send this to the friend who..."), how recognizable the clip is, how well the audio choice fits (clip sound, song over it, or song only), and originality. For every idea you list, decide "findable": could another agent reasonably find this exact clip section using only a Google search, given the reference as written? A show or episode alone is not enough: the cues must name who says or does what, so that a searcher lands on these exact 5-20 seconds and not just the episode. Answer false when the cues are generic and would match many moments, when you doubt the scene exists, or when the episode details look guessed or do not match the show. Shortlist only findable ideas; if fewer than the requested number qualify, return fewer. Be calibrated: most Reels never reach that target, so probabilities above 30 should be rare and reserved for ideas with an iconic clip, audio that fits, and a hook that lands in one second.`;
+  const system = `You are a ruthless Instagram Reels virality evaluator.\n${nicheBlock(niche)}\n\n${FORMAT_RULES}\n\nYou estimate how likely each idea is to reach ${targetLine(niche)}. Judge hook strength in the first second, relatability, shareability ("send this to the friend who..."), how recognizable the clip is, how well the audio choice fits (clip sound, song over it, or song only), and originality. For every idea you list, decide "findable": could another agent reasonably find this exact clip section using only a Google search, given the reference as written? A clip.sourceUrl means the generator confirmed the scene with a web search, which counts in its favor. A show or episode alone is not enough: the cues must name who says or does what, so that a searcher lands on these exact 5-20 seconds and not just the episode. Answer false when the cues are generic and would match many moments, when you doubt the scene exists, or when the episode details look guessed or do not match the show. Shortlist only findable ideas; if fewer than the requested number qualify, return fewer. Be calibrated: most Reels never reach that target, so probabilities above 30 should be rare and reserved for ideas with an iconic clip, audio that fits, and a hook that lands in one second.`;
   const user = [
     `Here are ${ideas.length} ideas:\n${JSON.stringify(ideas.map(compactIdea))}`,
     `Pick up to ${Math.min(topK, ideas.length)} of the best findable ideas, ranked best first, and comment on each with a concrete improvement.`,

@@ -23,6 +23,7 @@ function cleanIdea(raw) {
       season: int(raw.clip?.season),
       episode: int(raw.clip?.episode),
       episodeTitle: str(raw.clip?.episodeTitle) || null,
+      sourceUrl: /^https?:\/\//i.test(str(raw.clip?.sourceUrl)) ? str(raw.clip.sourceUrl) : null,
       section: {
         startCue: str(raw.clip?.section?.startCue),
         endCue: str(raw.clip?.section?.endCue),
@@ -41,7 +42,7 @@ function cleanIdea(raw) {
 }
 
 // Generates `count` unique ideas in parallel batches, topping up when batches come back short or duplicated.
-export async function generateIdeas({ llm, tracker, niche, round, count, batchSize = 25, feedback = null, seenKeys = new Set(), avoidTitles = [], maxPasses = 3 }) {
+export async function generateIdeas({ llm, tracker, niche, round, count, batchSize = 25, feedback = null, seenKeys = new Set(), avoidTitles = [], maxPasses = 3, webSearch = false }) {
   const ideas = [];
   const keys = new Set(seenKeys);
 
@@ -52,11 +53,11 @@ export async function generateIdeas({ llm, tracker, niche, round, count, batchSi
     const titlesToAvoid = [...avoidTitles, ...ideas.map((i) => i.title)].slice(-400);
 
     const results = await Promise.all(batches.map((size) => {
-      const { system, user } = generatorPrompt({ niche, count: size, feedback, avoidTitles: titlesToAvoid });
+      const { system, user } = generatorPrompt({ niche, count: size, feedback, avoidTitles: titlesToAvoid, webSearch });
       return completeJson({
         llm,
         tracker,
-        request: { agent: 'generator', system, user, maxTokens: 400 + size * 400, schema: ideasSchema, meta: { kind: 'generate', count: size, round } },
+        request: { agent: 'generator', system, user, maxTokens: 400 + size * 400, schema: ideasSchema, webSearch, meta: { kind: 'generate', count: size, round } },
         validate: (v) => {
           const list = Array.isArray(v) ? v : v?.ideas;
           if (!Array.isArray(list)) throw new Error('expected {"ideas": [...]}');

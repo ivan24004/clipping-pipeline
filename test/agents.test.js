@@ -30,6 +30,13 @@ test('full loop: 5 rounds of 100 ideas, top 20 commented each round, final 10', 
   const round2Gen = llm.calls.find((c) => c.meta.kind === 'generate' && c.meta.round === 2);
   assert.match(round2Gen.user, /Mock guidance\./);
   assert.match(round2Gen.user, /Mock comment: shorten the overlay text\./);
+  assert.equal(round2Gen.webSearch, false);
+  const searchRun = createMockLlm();
+  await runIdeaLoop({ llm: searchRun, tracker: createUsageTracker(), niche: loadNiche('boardgames'), options: { rounds: 1, ideasPerRound: 10, topK: 2, finalK: 1, webSearch: true } });
+  const searchGens = searchRun.calls.filter((c) => c.meta.kind === 'generate');
+  assert.equal(searchGens.length, 2);
+  assert.ok(searchGens.every((c) => c.webSearch && /You have web search/.test(c.user)));
+  assert.ok(searchRun.calls.filter((c) => c.meta.kind !== 'generate').every((c) => !c.webSearch));
   const round1Gen = llm.calls.find((c) => c.meta.kind === 'generate' && c.meta.round === 1);
   assert.doesNotMatch(round1Gen.user, /Evaluator guidance/);
 
@@ -190,6 +197,23 @@ test('LLM client speaks OpenAI-compatible and Anthropic APIs and retries on 429'
   assert.match(requests[3].body.messages[1].content, /Respond with JSON only, matching this JSON Schema/);
 
   assert.throws(() => createLlmClient(loadLlmConfig({})), /LLM_API_KEY/);
+
+  // Web search goes through the Responses API and reports how many searches ran.
+  const searchFetch = async (url, init) => {
+    requests.push({ url, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({
+      output: [{ type: 'web_search_call' }, { type: 'web_search_call' }, { type: 'message', content: [{ type: 'output_text', text: '{"ideas":[]}' }] }],
+      usage: { input_tokens: 9, output_tokens: 8 },
+    }), { status: 200 });
+  };
+  const searching = createLlmClient(loadLlmConfig({ LLM_API_KEY: 'k', LLM_MODEL: 'm' }), { fetchImpl: searchFetch });
+  const c = await searching.complete({ agent: 'generator', system: 's', user: 'u', maxTokens: 50, schema, webSearch: true });
+  assert.deepEqual(c, { text: '{"ideas":[]}', usage: { inputTokens: 9, outputTokens: 8, searches: 2 } });
+  const sent = requests.at(-1);
+  assert.equal(sent.url, 'https://api.openai.com/v1/responses');
+  assert.deepEqual(sent.body.tools, [{ type: 'web_search' }]);
+  assert.equal(sent.body.text.format.name, 'thing');
+  await assert.rejects(anthropic.complete({ agent: 'generator', system: 's', user: 'u', maxTokens: 50, webSearch: true }), /only supported/);
 
   let quotaCalls = 0;
   const broke = createLlmClient(loadLlmConfig({ LLM_API_KEY: 'k', LLM_MODEL: 'm' }), {

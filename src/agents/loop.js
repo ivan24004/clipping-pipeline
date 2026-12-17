@@ -3,7 +3,9 @@ import path from 'node:path';
 import { generateIdeas, ideaKey } from './generator.js';
 import { evaluateRound, pickFinal } from './evaluator.js';
 
-export const DEFAULT_LOOP = { rounds: 5, ideasPerRound: 100, topK: 20, finalK: 10, batchSize: 25 };
+export const DEFAULT_LOOP = { rounds: 5, ideasPerRound: 100, topK: 20, finalK: 10, batchSize: 25, webSearch: false };
+// With web search each call researches its ideas, so batches are kept small.
+const WEB_SEARCH_BATCH = 5;
 
 const AUDIO_LABEL = { clip_audio: "clip's own audio, no music", music_over_clip: 'song over the clip audio', music_only: 'song only, clip muted' };
 
@@ -24,7 +26,7 @@ export function renderReport({ niche, final, usage, options }) {
     `# ${niche.name}: top ${final.length} Reel ideas`,
     '',
     `${options.rounds} rounds x ${options.ideasPerRound} ideas, top ${options.topK} commented per round.`,
-    `Tokens used: ${usage.totalTokens.toLocaleString('en-US')}${usage.costUsd != null ? ` (about $${usage.costUsd})` : ''}.`,
+    `Tokens used: ${usage.totalTokens.toLocaleString('en-US')}${usage.costUsd != null ? ` (about $${usage.costUsd})` : ''}${usage.searches ? `; web searches: ${usage.searches}` : ''}.`,
     '',
     'Scores are LLM estimates, not measured predictions. Verify each clip exists and check usage rights before editing. The structured clip reference for each idea is in final.json.',
     '',
@@ -36,6 +38,7 @@ export function renderReport({ niche, final, usage, options }) {
       `- **On-screen text:** ${idea.overlayText}`,
       `- **Clip:** ${clipLine(idea.clip)}`,
       `- **Section:** from "${idea.clip.section.startCue}" to "${idea.clip.section.endCue}"`,
+      ...(idea.clip.sourceUrl ? [`- **Found at:** ${idea.clip.sourceUrl}`] : []),
       `- **How to find it:** ${idea.evaluation.findabilityNote}`,
       `- **Audio:** ${audioLine(idea.audio)}`,
       `- **Caption:** ${idea.caption}`,
@@ -51,7 +54,7 @@ export function renderReport({ niche, final, usage, options }) {
 
 // generate N -> evaluator comments on top K -> feed back, repeated; then the evaluator picks the final K.
 export async function runIdeaLoop({ llm, tracker, niche, options = {}, outDir = null, log = () => {} }) {
-  const opts = { ...DEFAULT_LOOP, ...options };
+  const opts = { ...DEFAULT_LOOP, ...(options.webSearch && { batchSize: WEB_SEARCH_BATCH }), ...options };
   const write = (name, data) => {
     if (!outDir) return;
     fs.mkdirSync(outDir, { recursive: true });
@@ -66,7 +69,7 @@ export async function runIdeaLoop({ llm, tracker, niche, options = {}, outDir = 
 
   for (let round = 1; round <= opts.rounds; round += 1) {
     const ideas = await generateIdeas({
-      llm, tracker, niche, round, count: opts.ideasPerRound, batchSize: opts.batchSize, feedback, seenKeys, avoidTitles,
+      llm, tracker, niche, round, count: opts.ideasPerRound, batchSize: opts.batchSize, feedback, seenKeys, avoidTitles, webSearch: opts.webSearch,
     });
     for (const idea of ideas) {
       seenKeys.add(ideaKey(idea));

@@ -26,6 +26,7 @@ export function loadLlmConfig(env = process.env) {
     },
     maxCostUsd: num('IDEA_MAX_COST_USD'),
     maxTotalTokens: num('IDEA_MAX_TOTAL_TOKENS') ?? 1_500_000,
+    webSearch: /^(1|true|on|yes)$/i.test(env.IDEA_WEB_SEARCH || ''),
     // Enforce the agents' JSON schemas at the API; turn off for endpoints without structured outputs.
     enforceSchema: !/^(0|false|off|no)$/i.test(env.LLM_ENFORCE_SCHEMA || ''),
   };
@@ -34,18 +35,21 @@ export function loadLlmConfig(env = process.env) {
 export function createUsageTracker({ prices = {}, maxCostUsd = null, maxTotalTokens = null } = {}) {
   const byAgent = {};
   const tracker = {
-    record(agent, { inputTokens = 0, outputTokens = 0 }) {
-      const u = (byAgent[agent] ||= { calls: 0, inputTokens: 0, outputTokens: 0 });
+    record(agent, { inputTokens = 0, outputTokens = 0, searches = 0 }) {
+      const u = (byAgent[agent] ||= { calls: 0, inputTokens: 0, outputTokens: 0, searches: 0 });
+      u.searches += searches;
       u.calls += 1;
       u.inputTokens += inputTokens;
       u.outputTokens += outputTokens;
     },
     summary() {
       let totalTokens = 0;
+      let searches = 0;
       let costUsd = 0;
       let costKnown = true;
       for (const [agent, u] of Object.entries(byAgent)) {
         totalTokens += u.inputTokens + u.outputTokens;
+        searches += u.searches;
         const p = prices[agent];
         if (p && p.input != null && p.output != null) {
           costUsd += (u.inputTokens * p.input + u.outputTokens * p.output) / 1e6;
@@ -53,7 +57,7 @@ export function createUsageTracker({ prices = {}, maxCostUsd = null, maxTotalTok
           costKnown = false;
         }
       }
-      return { byAgent, totalTokens, costUsd: costKnown ? Number(costUsd.toFixed(4)) : null };
+      return { byAgent, totalTokens, searches, costUsd: costKnown ? Number(costUsd.toFixed(4)) : null };
     },
     assertWithinBudget() {
       const s = tracker.summary();
@@ -87,15 +91,43 @@ async function postJson(url, headers, body, fetchImpl) {
 
 // Returns { complete({ agent, system, user, maxTokens, schema }) -> { text, usage } }.
 // `schema` ({ name, schema }) makes the API constrain the reply to that JSON Schema.
+// `webSearch` lets the model search the web before answering (OpenAI Responses API only).
 export function createLlmClient(config, { fetchImpl = globalThis.fetch, maxRetries = 3, retryBaseMs = 2000 } = {}) {
   if (!config.apiKey) throw new Error('LLM_API_KEY is not set');
 
-  async function callOnce({ agent, system, user, maxTokens, schema }) {
+  async function callOnce({ agent, system, user, maxTokens, schema, webSearch }) {
     const enforced = config.enforceSchema !== false && schema ? schema : null;
     // Without API enforcement the schema is still stated, so the model knows the JSON shape to return.
     if (schema && !enforced) user = `${user}\n\nRespond with JSON only, matching this JSON Schema:\n${JSON.stringify(schema.schema)}`;
     const model = config.models[agent];
     if (!model) throw new Error(`No model configured for "${agent}" (set LLM_MODEL or IDEA_${agent.toUpperCase()}_MODEL)`);
+    if (webSearch) {
+      if (config.provider !== 'openai') throw new Error('Web search is only supported with LLM_PROVIDER=openai');
+      const data = await postJson(
+        `${config.baseUrl}/responses`,
+        { authorization: `Bearer ${config.apiKey}` },
+        {
+          model,
+          instructions: system,
+          input: user,
+          // Search results and tool turns count against the output budget.
+          max_output_tokens: maxTokens * 2,
+          tools: [{ type: 'web_search' }],
+          tool_choice: 'required',
+          ...(enforced && { text: { format: { type: 'json_schema', name: enforced.name, strict: true, schema: enforced.schema } } }),
+        },
+        fetchImpl,
+      );
+      const output = data.output || [];
+      return {
+        text: output.filter((o) => o.type === 'message').flatMap((o) => o.content || []).filter((c) => c.type === 'output_text').map((c) => c.text).join(''),
+        usage: {
+          inputTokens: data.usage?.input_tokens || 0,
+          outputTokens: data.usage?.output_tokens || 0,
+          searches: output.filter((o) => o.type === 'web_search_call').length,
+        },
+      };
+    }
     if (config.provider === 'anthropic') {
       const data = await postJson(
         `${config.baseUrl}/messages`,
