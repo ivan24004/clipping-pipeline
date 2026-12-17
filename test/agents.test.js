@@ -145,5 +145,6 @@ test('niche configs are validated and generalize beyond board games', () => {
   assert.deepEqual(custom.viralTarget, { views: 5, likes: 20_000, shares: 20_000 });
   assert.throws(() => normalizeNiche({ id: 'x' }), /missing "name"/);
   assert.throws(() => loadNiche('nope'), /Unknown niche/);
+  assert.throws(() => normalizeNiche({ id: '../../etc', name: 'x', audience: 'y' }), /may only contain/);
   assert.deepEqual(parseJsonResponse('noise {"a":1} trailing'), { a: 1 });
 });

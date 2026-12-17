@@ -10,6 +10,9 @@ export function normalizeNiche(raw) {
   for (const key of ['id', 'name', 'audience']) {
     if (!raw?.[key] || typeof raw[key] !== 'string') throw new Error(`Niche config is missing "${key}"`);
   }
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(raw.id)) {
+    throw new Error('Niche "id" may only contain letters, digits, "-" and "_"');
+  }
   const list = (v) => (Array.isArray(v) ? v.map(String) : []);
   return {
     id: raw.id,
