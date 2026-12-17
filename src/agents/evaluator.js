@@ -29,7 +29,7 @@ export async function evaluateRound({ llm, tracker, niche, ideas, topK = 20 }) {
     validate: (v) => {
       if (!Array.isArray(v?.top)) throw new Error('expected {"top": [...]}');
       const listed = v.top;
-      const known = pickKnown(listed, byId, topK, (idea, e) => ({
+      const known = pickKnown(listed, byId, Infinity, (idea, e) => ({
         ...idea,
         evaluation: {
           findable: e.findable === true,
@@ -40,7 +40,7 @@ export async function evaluateRound({ llm, tracker, niche, ideas, topK = 20 }) {
         },
       }));
       if (listed.length && !known.length) throw new Error('no known idea ids in "top"');
-      return { top: known.filter((t) => t.evaluation.findable), guidance: String(v.guidance || '') };
+      return { top: known.filter((t) => t.evaluation.findable).slice(0, topK), guidance: String(v.guidance || '') };
     },
   });
 }
