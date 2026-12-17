@@ -1,4 +1,4 @@
-// Builds the 1080x1920 Reel: the clip cropped to a square over a blurred copy of itself, the text above it, subtitles on it, and the chosen audio.
+// Builds the 1080x1920 Reel: the clip in its own shape over a blurred copy of itself, the text above it, subtitles on it, and the chosen audio.
 import fs from 'node:fs';
 import path from 'node:path';
 import { run } from './sources.js';
@@ -7,9 +7,15 @@ const W = 1080;
 const H = 1920;
 // Instagram's own UI covers roughly the top 250px of a Reel.
 const SAFE_TOP = 250;
-// The clip is shown as a centered square.
-const CLIP = W;
-const CLIP_TOP = (H - CLIP) / 2;
+// The clip keeps its own shape, as wide as the Reel unless that would make it taller than this.
+const MAX_CLIP_HEIGHT = 1350;
+const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+export function clipBox({ width, height } = {}) {
+  const scale = width && height ? Math.min(W / width, MAX_CLIP_HEIGHT / height) : 0;
+  const w = scale ? even(width * scale) : W;
+  const h = scale ? even(height * scale) : W;
+  return { w, h, top: Math.round((H - h) / 2) };
+}
 // No text comes closer than this to the left and right edges.
 const TEXT_MARGIN = 0.05;
 export const MAX_TEXT_WIDTH = Math.round(W * (1 - 2 * TEXT_MARGIN));
@@ -82,15 +88,16 @@ export function buildRenderArgs({ videoPath, musicPath = null, outputPath, start
   const duration = Number((end - start).toFixed(2));
   const lineH = Math.round(fontSize * 1.3);
   // The text sits just above the clip, or over its top when there are many lines.
-  const textTop = Math.max(SAFE_TOP, Math.round(CLIP_TOP - textFiles.length * lineH - 40));
+  const box = clipBox(source);
+  const textTop = Math.max(SAFE_TOP, Math.round(box.top - textFiles.length * lineH - 40));
   const draw = textFiles.map((file, i) => drawText({ fontFile, file, fontSize, border: BORDER.overlay, x: '(w-text_w)/2', y: textTop + i * lineH }));
   // Subtitles sit on the bottom of the clip, clear of Instagram's caption and buttons.
-  const subY = Math.round(CLIP_TOP + CLIP - subtitleFontSize * 1.3 - 40);
+  const subY = Math.round(box.top + box.h - subtitleFontSize * 1.3 - 40);
   for (const sub of subtitles) draw.push(`${drawText({ fontFile, file: sub.file, fontSize: subtitleFontSize, border: BORDER.subtitle, x: '(w-text_w)/2', y: subY })}:enable='between(t,${sub.start},${sub.end})'`);
   const video = [
     `[0:v]fps=30,split[bgsrc][fgsrc]`,
     `[bgsrc]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=20:4,eq=brightness=-0.2[bg]`,
-    `[fgsrc]scale=${CLIP}:${CLIP}:force_original_aspect_ratio=increase,crop=${CLIP}:${CLIP}[fg]`,
+    `[fgsrc]scale=${box.w}:${box.h}[fg]`,
     `[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1${draw.length ? `,${draw.join(',')}` : ''}[v]`,
   ];
 

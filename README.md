@@ -149,7 +149,9 @@ Clips are looked for in this order, with no API keys:
 
 Tenor, Giphy and clip.cafe are read from their public pages, so a change to those pages makes the maker fall back to YouTube.
 
-Each Reel is a vertical 1080x1920 video with the clip cropped to a centered square, on a blurred copy of itself. All text stays at least 5% away from the left and right edges; a line that is too wide is shrunk to fit.
+If YouTube answers downloads with "Sign in to confirm you're not a bot", set `YT_COOKIES_FILE` to a cookies.txt file exported from a browser signed in to YouTube. The file is a login credential and automated downloads can get the account banned, so use a throwaway account and keep the file outside the repository.
+
+Each Reel is a vertical 1080x1920 video with the clip centered in its own shape (as wide as the Reel, or narrower for tall clips), on a blurred copy of itself. All text stays at least 5% away from the left and right edges; a line that is too wide is shrunk to fit.
 
 When the clip's own sound is heard, subtitles are drawn from the video's timed YouTube captions, at no token cost. A video without captions is still used, but the Reel is marked `needs_review` with a note.
 

@@ -79,8 +79,11 @@ test('render arguments follow the audio mode and text layout', () => {
   assert.deepEqual(clipOnly.slice(0, 7), ['-y', '-ss', '5', '-t', '10', '-i', 'in.mp4']);
   assert.ok(!clipOnly.includes('song.m4a'));
   // 16:9 clip is 608px tall, centered; one 88px text line sits 40px above it. Paths are escaped.
-  assert.match(graph(clipOnly), /drawtext=fontfile='\/f.ttf':textfile='\/w\/it\\'s\\:0.txt':expansion=none:fontsize=68.*:y=292\[v\]/);
-  assert.match(graph(clipOnly), /\[fgsrc\]scale=1080:1080:force_original_aspect_ratio=increase,crop=1080:1080\[fg\]/);
+  assert.match(graph(clipOnly), /drawtext=fontfile='\/f.ttf':textfile='\/w\/it\\'s\\:0.txt':expansion=none:fontsize=68.*:y=528\[v\]/);
+  assert.match(graph(clipOnly), /\[fgsrc\]scale=1080:608\[fg\]/);
+  // A tall clip is narrowed to fit; an unknown shape falls back to a square.
+  assert.match(graph(buildRenderArgs({ ...base, mode: 'clip_audio', source: { width: 1080, height: 1920, hasAudio: true } })), /\[fgsrc\]scale=760:1350\[fg\]/);
+  assert.match(graph(buildRenderArgs({ ...base, mode: 'clip_audio', source: { hasAudio: true } })), /\[fgsrc\]scale=1080:1080\[fg\]/);
   assert.match(graph(clipOnly), /\[0:a\]aresample=44100,afade=t=out:st=9.50:d=0.5\[a\]$/);
 
   const musicOnly = graph(buildRenderArgs({ ...base, mode: 'music_only', musicPath: 'song.m4a' }));
@@ -94,7 +97,7 @@ test('render arguments follow the audio mode and text layout', () => {
   // A silent source with no song still gets an audio track, and a vertical source keeps the text in the safe area.
   const silent = buildRenderArgs({ ...base, mode: 'clip_audio', source: { width: 1080, height: 1920, hasAudio: false } });
   assert.ok(silent.includes('anullsrc=r=44100:cl=stereo'));
-  assert.match(graph(silent), /:y=292\[v\]/);
+  assert.match(graph(silent), /:y=250\[v\]/);
 });
 
 const idea = (audio) => ({ id: 'idea-01', overlayText: 'text', caption: 'cap', clip, audio });

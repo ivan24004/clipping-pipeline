@@ -19,6 +19,9 @@ export function run(cmd, args, { maxBuffer = 64 * 1024 * 1024, cwd, output = 'st
 const videoUrl = (id) => `https://www.youtube.com/watch?v=${id}`;
 
 // Top search results that are short enough to be a scene clip rather than a full episode.
+// A cookies file from a signed-in browser gets past YouTube's "confirm you're not a bot" check.
+const cookieArgs = (cookies) => (cookies ? ['--cookies', cookies] : []);
+
 export async function searchClips(query, { ytDlp = 'yt-dlp', limit = 5, exec = run } = {}) {
   const out = await exec(ytDlp, ['--no-warnings', '--flat-playlist', '--dump-json', `ytsearch${limit}:${query}`]);
   return out.split('\n').filter(Boolean).map((line) => JSON.parse(line))
@@ -27,11 +30,11 @@ export async function searchClips(query, { ytDlp = 'yt-dlp', limit = 5, exec = r
 }
 
 // English captions (manual, else automatic) as YouTube json3, or null when the video has none.
-export async function fetchCaptions(url, dir, { ytDlp = 'yt-dlp', exec = run } = {}) {
+export async function fetchCaptions(url, dir, { ytDlp = 'yt-dlp', cookies = null, exec = run } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const base = path.join(dir, 'captions');
   try {
-    await exec(ytDlp, ['--no-warnings', '-q', '--skip-download', '--write-subs', '--write-auto-subs', '--sub-langs', 'en.*', '--sub-format', 'json3', '-o', `${base}.%(ext)s`, url]);
+    await exec(ytDlp, [...cookieArgs(cookies), '--no-warnings', '-q', '--skip-download', '--write-subs', '--write-auto-subs', '--sub-langs', 'en.*', '--sub-format', 'json3', '-o', `${base}.%(ext)s`, url]);
   } catch {
     return null;
   }
@@ -39,10 +42,10 @@ export async function fetchCaptions(url, dir, { ytDlp = 'yt-dlp', exec = run } =
   return file ? JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) : null;
 }
 
-export async function downloadVideo(url, dir, { ytDlp = 'yt-dlp', exec = run } = {}) {
+export async function downloadVideo(url, dir, { ytDlp = 'yt-dlp', cookies = null, exec = run } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const out = path.join(dir, 'source.mp4');
-  await exec(ytDlp, ['--no-warnings', '-q', '-f', 'bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4]/b', '--merge-output-format', 'mp4', '-o', out, url]);
+  await exec(ytDlp, [...cookieArgs(cookies), '--no-warnings', '-q', '-f', 'bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/b[ext=mp4]/b', '--merge-output-format', 'mp4', '-o', out, url]);
   return out;
 }
 

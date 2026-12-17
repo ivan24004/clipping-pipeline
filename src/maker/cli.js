@@ -60,7 +60,7 @@ try {
   if (hasOverride && ideas.length !== 1) throw new Error('--url, --file, --start, --end, --music and --music-volume apply to one idea; pass exactly one --idea');
 
   const outDir = path.resolve(values.out || path.join(path.dirname(values.ideas), 'videos'));
-  const opts = { ytDlp: process.env.YT_DLP_PATH || 'yt-dlp', ffmpeg: process.env.FFMPEG_PATH || 'ffmpeg', ffprobe: process.env.FFPROBE_PATH || 'ffprobe' };
+  const opts = { ytDlp: process.env.YT_DLP_PATH || 'yt-dlp', ffmpeg: process.env.FFMPEG_PATH || 'ffmpeg', ffprobe: process.env.FFPROBE_PATH || 'ffprobe', cookies: process.env.YT_COOKIES_FILE ? path.resolve(process.env.YT_COOKIES_FILE) : null };
   let llm = null;
   let tracker = null;
   if (values['model-fallback']) {
