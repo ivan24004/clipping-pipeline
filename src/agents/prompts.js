@@ -27,7 +27,7 @@ What makes these go viral:
 
 export function generatorPrompt({ niche, count, feedback, avoidTitles }) {
   const system = `You are a short-form video idea generator for Instagram Reels.\n${nicheBlock(niche)}\n\n${FORMAT_RULES}`;
-  const parts = [`Generate exactly ${count} distinct Reel ideas. Mix clip types: at least a third from movies, and include streams where a real, well-known moment fits.`];
+  const parts = [`Generate exactly ${count} distinct Reel ideas. Mix clip types within the niche's clip sources: where they allow movies, use them for at least a third, and include streams where a real, well-known moment fits.`];
   if (feedback) {
     parts.push(
       `Evaluator guidance from the previous round:\n${feedback.guidance || '(none)'}`,
