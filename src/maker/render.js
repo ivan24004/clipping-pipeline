@@ -1,4 +1,4 @@
-// Builds the 1080x1920 Reel: the clip centered over a blurred copy of itself, the text above it, and the chosen audio.
+// Builds the 1080x1920 Reel: the clip cropped to a square over a blurred copy of itself, the text above it, subtitles on it, and the chosen audio.
 import fs from 'node:fs';
 import path from 'node:path';
 import { run } from './sources.js';
@@ -7,6 +7,14 @@ const W = 1080;
 const H = 1920;
 // Instagram's own UI covers roughly the top 250px of a Reel.
 const SAFE_TOP = 250;
+// The clip is shown as a centered square.
+const CLIP = W;
+const CLIP_TOP = (H - CLIP) / 2;
+// No text comes closer than this to the left and right edges.
+const TEXT_MARGIN = 0.05;
+export const MAX_TEXT_WIDTH = Math.round(W * (1 - 2 * TEXT_MARGIN));
+const SUBTITLE_FONT_SIZE = 48;
+const BORDER = { overlay: 5, subtitle: 4 };
 const FONT_CANDIDATES = [
   '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
   '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
@@ -48,23 +56,41 @@ export async function probe(file, { ffprobe = 'ffprobe', exec = run } = {}) {
 // ffmpeg filter values: escape the characters the filtergraph parser treats specially.
 const esc = (s) => String(s).replace(/\\/g, '/').replace(/([:'])/g, '\\$1');
 
-// `textFiles` holds one file per text line (so the text itself never needs escaping).
-// Loudness of the clip's own sound when a song is mixed in (LUFS); the song sits `musicBelowClip` LU under it.
-const CLIP_LUFS = -16;
+const fontArg = (fontFile) => (fontFile ? `fontfile='${esc(fontFile)}'` : 'font=Sans');
+const drawText = ({ fontFile, file, fontSize, border, x, y }) => `drawtext=${fontArg(fontFile)}:textfile='${esc(file)}':expansion=none:fontsize=${fontSize}:fontcolor=white:borderw=${border}:bordercolor=black:x=${x}:y=${y}`;
 
-export function buildRenderArgs({ videoPath, musicPath = null, outputPath, start, end, mode, source, textFiles, fontSize, fontFile = null, musicBelowClip = 4 }) {
+// Draws every line on a blank canvas and reads back how wide the widest one is, in pixels.
+export function buildMeasureArgs({ textFiles, fontSize, fontFile = null, border }) {
+  const lineH = Math.round(fontSize * 1.5);
+  const draw = textFiles.map((file, i) => drawText({ fontFile, file, fontSize, border, x: 20, y: 20 + i * lineH }));
+  return ['-hide_banner', '-f', 'lavfi', '-i', `color=c=black:s=${W * 4}x${40 + textFiles.length * lineH}:d=1`, '-vf', `${draw.join(',')},bbox`, '-frames:v', '1', '-f', 'null', '-'];
+}
+
+// The font size at which the widest line fits inside the margins (the given size when it already does, or cannot be measured).
+export function fitFontSize(fontSize, bboxLog) {
+  const w = Number(/\bw:(\d+)/.exec(String(bboxLog || ''))?.[1]);
+  return w > MAX_TEXT_WIDTH ? Math.floor((fontSize * MAX_TEXT_WIDTH) / w) : fontSize;
+}
+
+// Loudness of the clip's own sound when a song is mixed in (LUFS).
+const CLIP_LUFS = -16;
+export const DEFAULT_MUSIC_VOLUME = 35;
+
+// `textFiles` holds one file per on-screen text line and each subtitle has its own `file` (so text never needs escaping).
+// `musicVolume` is the song's level as a percentage of the clip's own sound, used when both are heard.
+export function buildRenderArgs({ videoPath, musicPath = null, outputPath, start, end, mode, source, textFiles, fontSize, fontFile = null, musicVolume = DEFAULT_MUSIC_VOLUME, subtitles = [], subtitleFontSize = SUBTITLE_FONT_SIZE }) {
   const duration = Number((end - start).toFixed(2));
-  const fgH = Math.min(H, Math.round((W * source.height) / source.width / 2) * 2);
-  const fgTop = (H - fgH) / 2;
   const lineH = Math.round(fontSize * 1.3);
-  // The text sits just above the clip, or over its top when the clip fills the frame.
-  const textTop = Math.max(SAFE_TOP, Math.round(fgTop - textFiles.length * lineH - 40));
-  const font = fontFile ? `fontfile='${esc(fontFile)}'` : 'font=Sans';
-  const draw = textFiles.map((f, i) => `drawtext=${font}:textfile='${esc(f)}':expansion=none:fontsize=${fontSize}:fontcolor=white:borderw=5:bordercolor=black:x=(w-text_w)/2:y=${textTop + i * lineH}`);
+  // The text sits just above the clip, or over its top when there are many lines.
+  const textTop = Math.max(SAFE_TOP, Math.round(CLIP_TOP - textFiles.length * lineH - 40));
+  const draw = textFiles.map((file, i) => drawText({ fontFile, file, fontSize, border: BORDER.overlay, x: '(w-text_w)/2', y: textTop + i * lineH }));
+  // Subtitles sit on the bottom of the clip, clear of Instagram's caption and buttons.
+  const subY = Math.round(CLIP_TOP + CLIP - subtitleFontSize * 1.3 - 40);
+  for (const sub of subtitles) draw.push(`${drawText({ fontFile, file: sub.file, fontSize: subtitleFontSize, border: BORDER.subtitle, x: '(w-text_w)/2', y: subY })}:enable='between(t,${sub.start},${sub.end})'`);
   const video = [
     `[0:v]fps=30,split[bgsrc][fgsrc]`,
     `[bgsrc]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=20:4,eq=brightness=-0.2[bg]`,
-    `[fgsrc]scale=${W}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2[fg]`,
+    `[fgsrc]scale=${CLIP}:${CLIP}:force_original_aspect_ratio=increase,crop=${CLIP}:${CLIP}[fg]`,
     `[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1${draw.length ? `,${draw.join(',')}` : ''}[v]`,
   ];
 
@@ -74,10 +100,11 @@ export function buildRenderArgs({ videoPath, musicPath = null, outputPath, start
   const inputs = ['-ss', String(start), '-t', String(duration), '-i', videoPath];
   let audio;
   if (useMusic) inputs.push('-t', String(duration), '-i', musicPath);
-  // Both tracks are brought to a set loudness first, so neither drowns the other whatever the levels of the source files.
+  // Both tracks are brought to a set loudness first, so the song's volume means the same whatever the levels of the source files.
   if (useMusic && useClip) {
     const level = (lufs) => `loudnorm=I=${lufs}:TP=-2:LRA=11,aresample=44100,aformat=channel_layouts=stereo`;
-    audio = `[0:a]${level(CLIP_LUFS)}[ca];[1:a]${level(CLIP_LUFS - musicBelowClip)}[ma];[ca][ma]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.9,${fade}[a]`;
+    const musicLufs = Number((CLIP_LUFS + 20 * Math.log10(Math.min(100, Math.max(5, musicVolume)) / 100)).toFixed(1));
+    audio = `[0:a]${level(CLIP_LUFS)}[ca];[1:a]${level(musicLufs)}[ma];[ca][ma]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.9,${fade}[a]`;
   }
   else if (useMusic) audio = `[1:a]aresample=44100,${fade}[a]`;
   else if (useClip) audio = `[0:a]aresample=44100,${fade}[a]`;
@@ -97,8 +124,8 @@ export function buildRenderArgs({ videoPath, musicPath = null, outputPath, start
   ];
 }
 
-export async function renderReel({ overlayText, workDir, outputPath, ffmpeg = 'ffmpeg', exec = run, fontFile = findFont(), ...rest }) {
-  const { fontSize, lines } = layoutText(overlayText);
+export async function renderReel({ overlayText, workDir, outputPath, ffmpeg = 'ffmpeg', exec = run, fontFile = findFont(), subtitles = [], ...rest }) {
+  const { fontSize: wantedSize, lines } = layoutText(overlayText);
   fs.mkdirSync(workDir, { recursive: true });
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   // ffmpeg runs inside the work folder and gets bare text file names, so no folder name has to survive filter escaping.
@@ -118,7 +145,17 @@ export async function renderReel({ overlayText, workDir, outputPath, ffmpeg = 'f
   }
   // A bare command name is looked up on PATH; one given as a relative path is relative to where the tool was started.
   const bin = /[\\/]/.test(ffmpeg) ? path.resolve(ffmpeg) : ffmpeg;
-  await exec(bin, buildRenderArgs({ ...rest, videoPath: abs(rest.videoPath), musicPath: abs(rest.musicPath), outputPath: tmpPath, textFiles, fontSize, fontFile: font }), { cwd: workDir });
+  const subs = subtitles.map((sub, i) => {
+    fs.writeFileSync(path.join(workDir, `sub-${i}.txt`), sub.text);
+    return { ...sub, file: `sub-${i}.txt` };
+  });
+  // Shrinks a font until its widest line is inside the side margins.
+  const fit = async (files, size, border) => (files.length
+    ? fitFontSize(size, await exec(bin, buildMeasureArgs({ textFiles: files, fontSize: size, fontFile: font, border }), { cwd: workDir, output: 'stderr' }))
+    : size);
+  const fontSize = await fit(textFiles, wantedSize, BORDER.overlay);
+  const subtitleFontSize = await fit(subs.map((sub) => sub.file), SUBTITLE_FONT_SIZE, BORDER.subtitle);
+  await exec(bin, buildRenderArgs({ ...rest, videoPath: abs(rest.videoPath), musicPath: abs(rest.musicPath), outputPath: tmpPath, textFiles, fontSize, fontFile: font, subtitles: subs, subtitleFontSize }), { cwd: workDir });
   fs.renameSync(tmpPath, outputPath);
   return outputPath;
 }

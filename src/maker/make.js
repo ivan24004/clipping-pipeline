@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { completeJson } from '../agents/llm.js';
-import { captionWords, clampSection, findSection, transcriptLines } from './match.js';
+import { captionWords, clampSection, findSection, subtitleLines, transcriptLines } from './match.js';
 import * as defaultSources from './sources.js';
 import { probe as defaultProbe, renderReel as defaultRender } from './render.js';
 
@@ -57,18 +57,18 @@ async function chooseClip({ idea, workDir, sources, llm, tracker, opts }) {
     const captions = await sources.fetchCaptions(c.url, path.join(workDir, `candidate-${i}`), opts);
     const words = captions ? captionWords(captions) : [];
     const section = findSection({ words, clip: idea.clip, duration: c.duration });
-    tried.push({ candidate: c, words });
+    tried.push({ candidate: c, words, captions });
     const rank = { both_cues: 3, start_cue: 2, end_cue: 2, whole_video: 1 }[section?.method] || 0;
-    if (rank > (best?.rank || 0)) best = { candidate: c, section, rank };
+    if (rank > (best?.rank || 0)) best = { candidate: c, section, rank, captions };
     if (rank === 3) break;
   }
   if (!best && llm) {
-    for (const { candidate, words } of tried.filter((t) => t.words.length).slice(0, 2)) {
+    for (const { candidate, words, captions } of tried.filter((t) => t.words.length).slice(0, 2)) {
       const section = await askForSection({ llm, tracker, clip: idea.clip, words, duration: candidate.duration });
-      if (section) return { candidate, section, candidates };
+      if (section) return { candidate, section, captions, candidates };
     }
   }
-  return { candidate: best?.candidate || null, section: best?.section || null, candidates };
+  return { candidate: best?.candidate || null, section: best?.section || null, captions: best?.captions || null, candidates };
 }
 
 // Returns the manifest entry for the idea. status: 'rendered' | 'needs_review' (rendered, but check it) | 'failed'.
@@ -80,11 +80,13 @@ export async function makeReel({ idea, outDir, override = {}, llm = null, tracke
     fs.rmSync(workDir, { recursive: true, force: true });
     let candidate;
     let section = null;
+    let captions = null;
     if (override.url || override.file) {
       candidate = { url: override.url || null, title: '', channel: '', duration: null };
+      if (override.url) captions = await sources.fetchCaptions(override.url, path.join(workDir, 'captions'), opts);
     } else {
       const chosen = await chooseClip({ idea, workDir, sources, llm, tracker, opts });
-      ({ candidate, section } = chosen);
+      ({ candidate, section, captions } = chosen);
       if (!candidate) {
         entry.notes.push(chosen.candidates.length
           ? 'No search result could be matched to the start and end cues. Rerun with --url, --start and --end.'
@@ -130,9 +132,18 @@ export async function makeReel({ idea, outDir, override = {}, llm = null, tracke
       }
     }
 
+    // Subtitles whenever the clip's own sound is heard; they come from the video's captions, so they cost no tokens.
+    let subtitles = [];
+    if (source.hasAudio && (mode !== 'music_only' || !musicPath)) {
+      subtitles = captions ? subtitleLines(captions, section.start, section.end) : [];
+      if (!captions) entry.notes.push('This video has no captions, so no subtitles were added.');
+    }
+    entry.subtitles = subtitles.length;
+    const musicVolume = override.musicVolume ?? idea.audio.musicVolume;
+
     entry.output = await render({
       overlayText: idea.overlayText, workDir, outputPath: path.join(outDir, `${idea.id}.mp4`),
-      videoPath, musicPath, start: section.start, end: section.end, mode, source, ...opts,
+      videoPath, musicPath, start: section.start, end: section.end, mode, source, subtitles, ...(musicVolume ? { musicVolume } : {}), ...opts,
     });
     entry.status = entry.notes.length ? 'needs_review' : 'rendered';
   } catch (err) {
@@ -148,6 +159,7 @@ export function renderManifestReport(entries) {
     if (e.output) lines.push(`- **File:** ${path.basename(e.output)}`);
     if (e.clip) lines.push(`- **Clip:** ${e.clip.url || 'local file'}${e.clip.title ? ` (${e.clip.title})` : ''}, ${e.clip.start}s to ${e.clip.end}s`);
     if (e.music) lines.push(`- **Song:** ${e.music.track} by ${e.music.artist}`);
+    if (e.subtitles) lines.push(`- **Subtitles:** ${e.subtitles} lines from the video's captions`);
     for (const n of e.notes) lines.push(`- **Note:** ${n}`);
     for (const c of e.candidates || []) lines.push(`- **Candidate:** ${c.url} (${c.title}, ${c.duration}s)`);
     lines.push(`- **Caption:** ${e.caption}`, '');

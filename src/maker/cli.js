@@ -14,7 +14,8 @@ Fix one idea by hand (needs exactly one --idea):
   --url <youtube url>   use this video instead of searching
   --file <video file>   use a local video file
   --start <seconds> --end <seconds>   the section to use
-  --music <audio file>  use a local song file`;
+  --music <audio file>  use a local song file
+  --music-volume <5-100>  song level as a percentage of the clip's own sound, when both are heard`;
 
 const { values } = parseArgs({
   options: {
@@ -27,6 +28,7 @@ const { values } = parseArgs({
     start: { type: 'string' },
     end: { type: 'string' },
     music: { type: 'string' },
+    'music-volume': { type: 'string' },
     help: { type: 'boolean', default: false },
   },
 });
@@ -43,7 +45,8 @@ try {
     if (!Number.isFinite(n) || n < 0) throw new Error(`--${name} must be a number of seconds`);
     return n;
   };
-  const override = { url: values.url, file: values.file && path.resolve(values.file), start: seconds('start'), end: seconds('end'), music: values.music && path.resolve(values.music) };
+  const override = { url: values.url, file: values.file && path.resolve(values.file), start: seconds('start'), end: seconds('end'), music: values.music && path.resolve(values.music), musicVolume: values['music-volume'] === undefined ? null : Number(values['music-volume']) };
+  if (override.musicVolume != null && !(override.musicVolume >= 5 && override.musicVolume <= 100)) throw new Error('--music-volume must be between 5 and 100');
   const hasOverride = Object.values(override).some((v) => v != null);
   if (override.start != null && override.end != null && override.end <= override.start) throw new Error('--end must be after --start');
   for (const f of [override.file, override.music]) if (f && !fs.existsSync(f)) throw new Error(`File not found: ${f}`);
@@ -54,7 +57,7 @@ try {
     if (missing.length) throw new Error(`No such idea in ${values.ideas}: ${missing.join(', ')}`);
     ideas = ideas.filter((i) => values.idea.includes(i.id));
   }
-  if (hasOverride && ideas.length !== 1) throw new Error('--url, --file, --start, --end and --music apply to one idea; pass exactly one --idea');
+  if (hasOverride && ideas.length !== 1) throw new Error('--url, --file, --start, --end, --music and --music-volume apply to one idea; pass exactly one --idea');
 
   const outDir = path.resolve(values.out || path.join(path.dirname(values.ideas), 'videos'));
   const opts = { ytDlp: process.env.YT_DLP_PATH || 'yt-dlp', ffmpeg: process.env.FFMPEG_PATH || 'ffmpeg', ffprobe: process.env.FFPROBE_PATH || 'ffprobe' };

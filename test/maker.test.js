@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { captionWords, findSection, locatePhrase, quotedLines } from '../src/maker/match.js';
+import { captionWords, findSection, locatePhrase, quotedLines, subtitleLines } from '../src/maker/match.js';
 import { findSong, searchClips } from '../src/maker/sources.js';
-import { buildRenderArgs, layoutText, renderReel } from '../src/maker/render.js';
+import { MAX_TEXT_WIDTH, buildRenderArgs, fitFontSize, layoutText, renderReel } from '../src/maker/render.js';
 import { loadIdeas, makeReel } from '../src/maker/make.js';
 import { createUsageTracker } from '../src/agents/llm.js';
 
@@ -78,17 +78,22 @@ test('render arguments follow the audio mode and text layout', () => {
   assert.deepEqual(clipOnly.slice(0, 7), ['-y', '-ss', '5', '-t', '10', '-i', 'in.mp4']);
   assert.ok(!clipOnly.includes('song.m4a'));
   // 16:9 clip is 608px tall, centered; one 88px text line sits 40px above it. Paths are escaped.
-  assert.match(graph(clipOnly), /drawtext=fontfile='\/f.ttf':textfile='\/w\/it\\'s\\:0.txt':expansion=none:fontsize=68.*:y=528\[v\]/);
+  assert.match(graph(clipOnly), /drawtext=fontfile='\/f.ttf':textfile='\/w\/it\\'s\\:0.txt':expansion=none:fontsize=68.*:y=292\[v\]/);
+  assert.match(graph(clipOnly), /\[fgsrc\]scale=1080:1080:force_original_aspect_ratio=increase,crop=1080:1080\[fg\]/);
   assert.match(graph(clipOnly), /\[0:a\]aresample=44100,afade=t=out:st=9.50:d=0.5\[a\]$/);
 
   const musicOnly = graph(buildRenderArgs({ ...base, mode: 'music_only', musicPath: 'song.m4a' }));
   assert.match(musicOnly, /\[1:a\]aresample=44100,afade/);
   assert.ok(!musicOnly.includes('[0:a]'));
-  assert.match(graph(buildRenderArgs({ ...base, mode: 'music_over_clip', musicPath: 'song.m4a' })), /\[0:a\]loudnorm=I=-16:.*\[ca\];\[1:a\]loudnorm=I=-20:.*\[ma\];\[ca\]\[ma\]amix=inputs=2:duration=first:normalize=0,alimiter/);
+  assert.match(graph(buildRenderArgs({ ...base, mode: 'music_over_clip', musicPath: 'song.m4a' })), /\[0:a\]loudnorm=I=-16:.*\[ca\];\[1:a\]loudnorm=I=-25.1:.*\[ma\];\[ca\]\[ma\]amix=inputs=2:duration=first:normalize=0,alimiter/);
+  // The idea's music volume is a percentage of the clip's own sound: 50% is 6 dB below it.
+  assert.match(graph(buildRenderArgs({ ...base, mode: 'music_over_clip', musicPath: 'song.m4a', musicVolume: 50 })), /\[1:a\]loudnorm=I=-22:/);
+  const withSubs = graph(buildRenderArgs({ ...base, mode: 'clip_audio', subtitles: [{ file: 'sub-0.txt', start: 1, end: 2.5 }], subtitleFontSize: 40 }));
+  assert.match(withSubs, /textfile='sub-0.txt':expansion=none:fontsize=40:.*:enable='between\(t,1,2.5\)'\[v\]/);
   // A silent source with no song still gets an audio track, and a vertical source keeps the text in the safe area.
   const silent = buildRenderArgs({ ...base, mode: 'clip_audio', source: { width: 1080, height: 1920, hasAudio: false } });
   assert.ok(silent.includes('anullsrc=r=44100:cl=stereo'));
-  assert.match(graph(silent), /:y=250\[v\]/);
+  assert.match(graph(silent), /:y=292\[v\]/);
 });
 
 const idea = (audio) => ({ id: 'idea-01', overlayText: 'text', caption: 'cap', clip, audio });
@@ -118,8 +123,11 @@ test('makeReel picks the candidate whose captions match and records what it used
   const music = { track: 'S', artist: 'A', version: 'original' };
 
   const f = fakes({ videos, caps: { wrong: captions([[1, 'nothing relevant here']]), right: scene } });
-  const entry = await makeReel({ idea: idea({ mode: 'music_over_clip', music }), outDir, ...f });
+  const entry = await makeReel({ idea: idea({ mode: 'music_over_clip', music, musicVolume: 20 }), outDir, ...f });
   assert.equal(entry.status, 'rendered');
+  assert.equal(entry.subtitles, f.rendered[0].subtitles.length);
+  assert.ok(entry.subtitles > 0);
+  assert.equal(f.rendered[0].musicVolume, 20);
   assert.deepEqual(entry.clip, { url: 'right', title: 'Right', channel: 'c', start: 9.6, end: 21.1, method: 'both_cues' });
   assert.deepEqual(entry.music, { track: 'S', artist: 'A', url: 'http://s' });
   assert.equal(entry.output, path.join(outDir, 'idea-01.mp4'));
@@ -147,7 +155,8 @@ test('makeReel picks the candidate whose captions match and records what it used
   // Manual override skips the search.
   const manual = fakes({ videos: [] });
   const fixed = await makeReel({ idea: idea({ mode: 'clip_audio', music: null }), outDir, override: { url: 'mine', start: 30, end: 38 }, ...manual });
-  assert.equal(fixed.status, 'rendered');
+  assert.equal(fixed.status, 'needs_review');
+  assert.match(fixed.notes[0], /no captions/);
   assert.deepEqual([fixed.clip.url, fixed.clip.start, fixed.clip.end, fixed.clip.method], ['mine', 30, 38, 'manual']);
 
   // Opt-in model fallback places the section from the transcript, or leaves the idea failed when it says not found.
@@ -182,6 +191,8 @@ test('renderReel runs ffmpeg in the work folder without breaking relative paths'
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'render-'));
   const calls = [];
   const exec = async (cmd, args, opts) => {
+    // Text is measured first (output to '-'); only the encode is recorded.
+    if (args.at(-1) === '-') return 'Parsed_bbox_1 x1:20 x2:1999 y1:20 y2:80 w:1980 h:61';
     calls.push({ cmd, args, opts });
     fs.writeFileSync(args.at(-1), 'video');
   };
@@ -197,9 +208,24 @@ test('renderReel runs ffmpeg in the work folder without breaking relative paths'
   assert.ok(calls[0].args.join(' ').includes("fontfile='font.ttf'"));
   assert.equal(fs.readFileSync(path.join(dir, 'work', 'font.ttf'), 'utf8'), 'font');
   assert.equal(fs.readFileSync(out, 'utf8'), 'video');
+  // Text measured wider than 90% of the frame is shrunk to fit the 5% side margins.
+  assert.ok(calls[0].args.join(' ').includes(`fontsize=${Math.floor((68 * MAX_TEXT_WIDTH) / 1980)}:`));
   await renderReel({ ...base, outputPath: out, videoPath: '/abs/source.mp4', ffmpeg: 'ffmpeg', fontFile: null });
   assert.equal(calls[1].cmd, 'ffmpeg');
   await renderReel({ ...base, outputPath: out, videoPath: '/abs/source.mp4', fontFile: path.join(dir, 'missing.ttf') });
   assert.ok(calls[2].args.join(' ').includes('drawtext=font=Sans'));
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('subtitles come from the timed captions and text is kept inside the side margins', () => {
+  const caps = captions([[2, 'he did not fall'], [10, '[Music] Inconceivable'], [12, 'you keep using that word']]);
+  const lines = subtitleLines(caps, 9.6, 15);
+  assert.deepEqual(lines.map((l) => l.text), ['Inconceivable', 'you keep using that word']);
+  assert.ok(lines.every((l) => l.start >= 0 && l.end <= 5.4 && l.end > l.start));
+  assert.ok(lines[0].end <= lines[1].start);
+  assert.deepEqual(subtitleLines(null, 0, 5), []);
+  assert.equal(MAX_TEXT_WIDTH, 972);
+  assert.equal(fitFontSize(68, 'w:900 h:60'), 68);
+  assert.equal(fitFontSize(68, 'w:1944 h:60'), 34);
+  assert.equal(fitFontSize(68, ''), 68);
 });

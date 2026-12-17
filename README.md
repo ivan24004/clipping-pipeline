@@ -142,6 +142,12 @@ Videos go to `videos/` next to `ideas.json`, with `manifest.json` and `report.md
 - `needs review`: a video was made, but the section or song was a fallback (the note says which).
 - `failed`: no usable video or section; the candidates that were tried are listed.
 
+Each Reel is a vertical 1080x1920 video with the clip cropped to a centered square, on a blurred copy of itself. All text stays at least 5% away from the left and right edges; a line that is too wide is shrunk to fit.
+
+When the clip's own sound is heard, subtitles are drawn from the video's timed YouTube captions, at no token cost. A video without captions is still used, but the Reel is marked `needs_review` with a note.
+
+For `music_over_clip` ideas the generator sets `audio.musicVolume` (10-100): the song's level as a percentage of the dialogue's, lower the more talking there is (default 35). Override it for one idea with `--music-volume <5-100>`.
+
 Fix a single idea by hand with `--url <youtube url>` or `--file <video>`, `--start <seconds> --end <seconds>`, and `--music <audio file>`.
 
 `--model-fallback` asks the model (`MAKER_LLM_MODEL`, default `LLM_MODEL`) to place the section from the timed transcript when no quoted line matches, at roughly 1,000 to 3,000 tokens per idea. It is off by default.

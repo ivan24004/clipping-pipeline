@@ -96,4 +96,39 @@ export function transcriptLines(words, perLine = 8) {
   return lines.join('\n');
 }
 
+// Subtitle lines for the section, from the same captions: [{ start, end, text }] with times counted from the section start.
+// A new line starts when the current one is full, has been up for a few seconds, or the speaker pauses.
+export function subtitleLines(json3, start, end, { maxChars = 30, maxSeconds = 3.5, pause = 1 } = {}) {
+  const words = [];
+  for (const ev of json3?.events || []) {
+    const evStart = (ev.tStartMs || 0) / 1000;
+    const evEnd = evStart + (ev.dDurationMs || 0) / 1000;
+    const segs = (ev.segs || []).filter((seg) => (seg.utf8 || '').trim());
+    segs.forEach((seg, i) => {
+      const t = evStart + (seg.tOffsetMs || 0) / 1000;
+      const next = segs[i + 1] ? evStart + (segs[i + 1].tOffsetMs || 0) / 1000 : evEnd;
+      // Sound descriptions such as [Music] or (laughing) are not speech.
+      const ws = seg.utf8.replace(/\[[^\]]*\]|\([^)]*\)|[♪♫]/g, ' ').trim().split(/\s+/).filter(Boolean);
+      ws.forEach((w, j) => words.push({ t: t + ((next - t) * j) / ws.length, end: t + ((next - t) * (j + 1)) / ws.length, w }));
+    });
+  }
+  words.sort((a, b) => a.t - b.t);
+  const spoken = words.filter((x, i) => (i === 0 || x.w !== words[i - 1].w || x.t - words[i - 1].t > 0.05) && x.t >= start && x.t < end);
+  const lines = [];
+  for (const word of spoken) {
+    const last = lines[lines.length - 1];
+    if (last && `${last.text} ${word.w}`.length <= maxChars && word.t - last.t < maxSeconds && word.t - last.lastT < pause) {
+      last.text += ` ${word.w}`;
+      last.lastT = word.t;
+      last.lastEnd = word.end;
+    } else lines.push({ t: word.t, lastT: word.t, lastEnd: word.end, text: word.w });
+  }
+  const r = (n) => Number(n.toFixed(2));
+  return lines.map((line, i) => {
+    // Stays up for at least a second, but never past the next line or the end of the section.
+    const until = Math.min(lines[i + 1]?.t ?? end, end, Math.max(line.lastEnd + 0.3, line.t + 1));
+    return { start: r(line.t - start), end: r(until - start), text: line.text };
+  }).filter((line) => line.end > line.start);
+}
+
 export { clampSection };
