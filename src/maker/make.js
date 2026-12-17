@@ -76,6 +76,8 @@ export async function makeReel({ idea, outDir, override = {}, llm = null, tracke
   const workDir = path.join(outDir, 'work', idea.id);
   const entry = { id: idea.id, overlayText: idea.overlayText, caption: idea.caption, status: 'failed', notes: [], clip: null, music: null, output: null };
   try {
+    // Downloads and captions left by an earlier run of this idea must not be reused for a different video.
+    fs.rmSync(workDir, { recursive: true, force: true });
     let candidate;
     let section = null;
     if (override.url || override.file) {

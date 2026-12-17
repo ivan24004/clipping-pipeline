@@ -133,11 +133,16 @@ test('makeReel picks the candidate whose captions match and records what it used
   assert.equal(noSong.rendered[0].mode, 'clip_audio');
 
   // No caption match and no short video: nothing is rendered and the candidates are listed.
+  fs.mkdirSync(path.join(outDir, 'work', 'idea-01'), { recursive: true });
+  fs.writeFileSync(path.join(outDir, 'work', 'idea-01', 'stale.mp4'), 'old');
   const none = fakes({ videos });
   const failed = await makeReel({ idea: idea({ mode: 'clip_audio', music: null }), outDir, ...none });
   assert.equal(failed.status, 'failed');
   assert.equal(failed.candidates.length, 2);
   assert.equal(none.rendered.length, 0);
+
+  // Files left in the work folder by an earlier run are cleared before a rerun.
+  assert.ok(!fs.existsSync(path.join(outDir, 'work', 'idea-01', 'stale.mp4')));
 
   // Manual override skips the search.
   const manual = fakes({ videos: [] });
