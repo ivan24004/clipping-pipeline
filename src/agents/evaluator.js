@@ -27,7 +27,8 @@ export async function evaluateRound({ llm, tracker, niche, ideas, topK = 20 }) {
     tracker,
     request: { agent: 'evaluator', system, user, maxTokens: 800 + topK * 280, schema: evaluationSchema, meta: { kind: 'evaluate', ids: ideas.map((i) => i.id), topK } },
     validate: (v) => {
-      const listed = Array.isArray(v?.top) ? v.top : [];
+      if (!Array.isArray(v?.top)) throw new Error('expected {"top": [...]}');
+      const listed = v.top;
       const known = pickKnown(listed, byId, topK, (idea, e) => ({
         ...idea,
         evaluation: {
