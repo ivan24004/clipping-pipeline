@@ -23,6 +23,8 @@ export function loadLlmConfig(env = process.env) {
     prices: {
       generator: { input: num('IDEA_GENERATOR_INPUT_PRICE'), output: num('IDEA_GENERATOR_OUTPUT_PRICE') },
       evaluator: { input: num('IDEA_EVALUATOR_INPUT_PRICE'), output: num('IDEA_EVALUATOR_OUTPUT_PRICE') },
+      // USD per 1,000 web searches.
+      search: num('IDEA_WEB_SEARCH_PRICE'),
     },
     maxCostUsd: num('IDEA_MAX_COST_USD'),
     maxTotalTokens: num('IDEA_MAX_TOTAL_TOKENS') ?? 1_500_000,
@@ -56,6 +58,10 @@ export function createUsageTracker({ prices = {}, maxCostUsd = null, maxTotalTok
         } else {
           costKnown = false;
         }
+      }
+      if (searches) {
+        if (prices.search != null) costUsd += (searches * prices.search) / 1000;
+        else costKnown = false;
       }
       return { byAgent, totalTokens, searches, costUsd: costKnown ? Number(costUsd.toFixed(4)) : null };
     },

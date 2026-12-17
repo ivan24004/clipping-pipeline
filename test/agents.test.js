@@ -144,6 +144,13 @@ test('usage tracker reports cost and enforces budgets', async () => {
   const tracker = createUsageTracker({ prices: { generator: { input: 1, output: 2 } }, maxCostUsd: 0.5 });
   tracker.record('generator', { inputTokens: 100_000, outputTokens: 100_000 });
   assert.equal(tracker.summary().costUsd, 0.3);
+  const searchCost = createUsageTracker({ prices: { generator: { input: 1, output: 2 }, search: 10 }, maxCostUsd: 0.5 });
+  searchCost.record('generator', { inputTokens: 100_000, outputTokens: 100_000, searches: 30 });
+  assert.equal(searchCost.summary().costUsd, 0.6);
+  assert.throws(() => searchCost.assertWithinBudget(), BudgetExceededError);
+  const unpriced = createUsageTracker({ prices: { generator: { input: 1, output: 2 } } });
+  unpriced.record('generator', { inputTokens: 1, outputTokens: 1, searches: 1 });
+  assert.equal(unpriced.summary().costUsd, null);
   tracker.assertWithinBudget();
   tracker.record('generator', { inputTokens: 100_000, outputTokens: 100_000 });
   assert.throws(() => tracker.assertWithinBudget(), BudgetExceededError);

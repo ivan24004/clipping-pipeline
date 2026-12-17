@@ -118,7 +118,7 @@ Set `LLM_API_KEY` and `LLM_MODEL` in `.env`. `LLM_PROVIDER=openai` works with an
 
 ### Cost
 
-A full run makes 26 LLM calls (20 generator, 6 evaluator). To keep it cheap, set `IDEA_GENERATOR_MODEL` to a small model and `IDEA_EVALUATOR_MODEL` to a stronger one; the generator produces most of the tokens. The run aborts if it exceeds `IDEA_MAX_TOTAL_TOKENS` (default 1,500,000) or `IDEA_MAX_COST_USD` (needs the `IDEA_*_PRICE` values, in USD per 1M tokens). The report shows tokens used and, when prices are set, cost.
+A full run makes 26 LLM calls (20 generator, 6 evaluator). To keep it cheap, set `IDEA_GENERATOR_MODEL` to a small model and `IDEA_EVALUATOR_MODEL` to a stronger one; the generator produces most of the tokens. The run aborts if it exceeds `IDEA_MAX_TOTAL_TOKENS` (default 1,500,000) or `IDEA_MAX_COST_USD` (needs the `IDEA_*_PRICE` values, in USD per 1M tokens, plus `IDEA_WEB_SEARCH_PRICE`, in USD per 1,000 searches, when web search is on). The report shows tokens used and, when prices are set, cost.
 
 ### Adding a Niche
 
