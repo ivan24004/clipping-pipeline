@@ -39,28 +39,33 @@ test('full loop: 5 rounds of 100 ideas, top 20 commented each round, final 10', 
   fs.rmSync(outDir, { recursive: true, force: true });
 });
 
-const scene = 'Wadsworth re-enacts the whole evening at a sprint in the final act';
-const music = { track: 'Yakety Sax', artist: 'Boots Randolph' };
+const clip = (source = 'Clue', type = 'movie') => ({
+  source, type, season: null, episode: null, episodeTitle: null,
+  section: { startCue: 'Wadsworth: "Let me explain"', endCue: 'He sprints out of the room', description: 'Wadsworth re-enacts the whole evening at a sprint', approxTimestamp: 'final act' },
+});
+const audio = { mode: 'music_only', music: { track: 'Yakety Sax', artist: 'Boots Randolph' } };
 
-test('generator drops duplicates, vague scenes, and ideas without a real song, then tops up', async () => {
+test('generator drops duplicates and incomplete ideas, allows no music, then tops up', async () => {
   let call = 0;
+  const requests = [];
   const llm = {
-    async complete({ meta }) {
+    async complete(request) {
+      requests.push(request);
+      const { meta } = request;
       call += 1;
       const ideas = call === 1
         ? [
-            { title: 'a', overlayText: 'Same text', clip: { source: 'Jumanji', type: 'movie', scene }, music },
-            { title: 'b', overlayText: 'same TEXT!', clip: { source: 'Jumanji', type: 'movie', scene }, music },
-            { title: 'c', overlayText: '', clip: { source: 'X', scene }, music },
-            { title: 'd', overlayText: 'Already seen', clip: { source: 'Clue', type: 'movie', scene }, music },
-            { title: 'e', overlayText: 'Vague scene', clip: { source: 'Clue', type: 'movie', scene: 'Find a scene where someone argues' }, music },
-            { title: 'f', overlayText: 'Editor decides', clip: { source: 'Clue', type: 'movie', scene: 'Any episode with a game night' }, music },
-            { title: 'ok', overlayText: 'Choosing poorly', clip: { source: 'Indiana Jones and the Last Crusade', type: 'movie', scene: 'Donovan lets Elsa pick a grail, drinks, and ages to dust; they never find the real cup' }, music },
-            { title: 'f2', overlayText: 'Unnamed episode', clip: { source: 'Clue', type: 'tv', scene: 'the episode where Leslie is overwhelmed' }, music },
-            { title: 'g', overlayText: 'Mood only music', clip: { source: 'Clue', type: 'movie', scene }, music: 'tense strings' },
-            { title: 'h', overlayText: 'No artist', clip: { source: 'Clue', type: 'movie', scene }, music: { track: 'Song' } },
+            { title: 'a', overlayText: 'Same text', clip: clip('Jumanji'), audio },
+            { title: 'b', overlayText: 'same TEXT!', clip: clip('Jumanji'), audio },
+            { title: 'c', overlayText: '', clip: clip('X'), audio },
+            { title: 'd', overlayText: 'Already seen', clip: clip(), audio },
+            { title: 'e', overlayText: 'No section', clip: { source: 'Clue', type: 'movie' }, audio },
+            { title: 'ok', overlayText: 'No music needed', clip: { ...clip('Community', 'tv'), season: 2, episode: 14 }, audio: { mode: 'clip_audio', music: { track: 'ignored', artist: 'x' } } },
+            { title: 'g', overlayText: 'Music mode without a song', clip: clip(), audio: { mode: 'music_over_clip', music: null } },
+            { title: 'h', overlayText: 'No artist', clip: clip(), audio: { mode: 'music_only', music: { track: 'Song' } } },
+            { title: 'i', overlayText: 'Unknown mode', clip: clip(), audio: { mode: 'vibes', music: null } },
           ]
-        : Array.from({ length: meta.count }, (_, i) => ({ title: `t${i}`, overlayText: `fresh ${call}-${i}`, clip: { source: 'Clue', type: 'weird', scene }, music }));
+        : Array.from({ length: meta.count }, (_, i) => ({ title: `t${i}`, overlayText: `fresh ${call}-${i}`, clip: clip('Clue', 'weird'), audio }));
       return { text: `Here you go:\n\`\`\`json\n${JSON.stringify({ ideas })}\n\`\`\``, usage: {} };
     },
   };
@@ -68,15 +73,18 @@ test('generator drops duplicates, vague scenes, and ideas without a real song, t
   assert.equal(ideas.length, 4);
   assert.deepEqual(ideas.map((i) => i.id), ['r1-001', 'r1-002', 'r1-003', 'r1-004']);
   assert.equal(ideas[0].overlayText, 'Same text');
-  assert.equal(ideas[1].overlayText, 'Choosing poorly');
+  assert.deepEqual(ideas[0].audio, { mode: 'music_only', music: { track: 'Yakety Sax', artist: 'Boots Randolph', version: 'original' } });
+  assert.equal(ideas[1].overlayText, 'No music needed');
+  assert.deepEqual(ideas[1].audio, { mode: 'clip_audio', music: null });
+  assert.equal(ideas[1].clip.episode, 14);
   assert.equal(ideas[2].clip.type, 'unknown');
-  assert.deepEqual(ideas[0].music, { track: 'Yakety Sax', artist: 'Boots Randolph', version: 'original' });
+  assert.equal(requests[0].schema.name, 'reel_ideas');
 });
 
 test('generator keeps non-Latin overlay text', async () => {
   const llm = {
     async complete() {
-      const ideas = ['負けた時の顔', 'ルールを読まない友達'].map((overlayText) => ({ title: 't', overlayText, clip: { source: 'Clue', type: 'movie', scene }, music }));
+      const ideas = ['負けた時の顔', 'ルールを読まない友達'].map((overlayText) => ({ title: 't', overlayText, clip: clip(), audio }));
       return { text: JSON.stringify({ ideas }), usage: {} };
     },
   };
@@ -87,7 +95,7 @@ test('generator keeps non-Latin overlay text', async () => {
   assert.equal(ideaKey({ overlayText: 'caf\u00e9' }), ideaKey({ overlayText: 'cafe\u0301' }));
 });
 
-test('evaluator ignores unknown and duplicate ids, clamps scores, and retries on bad JSON', async () => {
+test('evaluator ignores unknown and duplicate ids, drops unfindable ideas, clamps scores, and retries on bad JSON', async () => {
   const ideas = [1, 2, 3].map((n) => ({ id: `r1-00${n}`, title: `t${n}`, overlayText: `o${n}`, clip: { source: 's', type: 'tv', scene: 'x' } }));
   let call = 0;
   const llm = {
@@ -97,10 +105,11 @@ test('evaluator ignores unknown and duplicate ids, clamps scores, and retries on
       return {
         text: JSON.stringify({
           top: [
-            { id: 'r1-002', viralProbability: 250, scores: { hook: 99 }, comment: 'good' },
+            { id: 'r1-002', findable: true, findabilityNote: 'search the quote', viralProbability: 250, scores: { hook: 99 }, comment: 'good' },
             { id: 'made-up', viralProbability: 90, comment: 'x' },
             { id: 'r1-002', viralProbability: 10, comment: 'dup' },
-            { id: 'r1-003', viralProbability: 30, comment: 'ok' },
+            { id: 'r1-003', findable: true, findabilityNote: 'n', viralProbability: 30, comment: 'ok' },
+            { id: 'r1-001', findable: false, findabilityNote: 'episode looks guessed', viralProbability: 80, comment: 'great but unfindable' },
           ],
           guidance: 'g',
         }),
@@ -114,7 +123,13 @@ test('evaluator ignores unknown and duplicate ids, clamps scores, and retries on
   assert.equal(top[0].evaluation.viralProbability, 100);
   assert.equal(top[0].evaluation.scores.hook, 10);
   assert.equal(guidance, 'g');
+  assert.equal(top[0].evaluation.findabilityNote, 'search the quote');
   assert.equal(tracker.summary().byAgent.evaluator.calls, 2);
+
+  // An evaluator that finds nothing findable yields an empty shortlist instead of an error.
+  const none = { async complete() { return { text: JSON.stringify({ top: [{ id: 'r1-001', findable: false }], guidance: 'be specific' }), usage: {} }; } };
+  const empty = await evaluateRound({ llm: none, niche: loadNiche('boardgames'), ideas, topK: 20 });
+  assert.deepEqual(empty, { top: [], guidance: 'be specific' });
 });
 
 test('usage tracker reports cost and enforces budgets', async () => {
@@ -151,18 +166,26 @@ test('LLM client speaks OpenAI-compatible and Anthropic APIs and retries on 429'
   };
 
   const openai = createLlmClient(loadLlmConfig({ LLM_API_KEY: 'k', LLM_MODEL: 'm', IDEA_EVALUATOR_MODEL: 'big' }), { fetchImpl, retryBaseMs: 1 });
-  const a = await openai.complete({ agent: 'evaluator', system: 's', user: 'u', maxTokens: 50 });
+  const schema = { name: 'thing', schema: { type: 'object', properties: {}, required: [], additionalProperties: false } };
+  const a = await openai.complete({ agent: 'evaluator', system: 's', user: 'u', maxTokens: 50, schema });
   assert.deepEqual(a, { text: 'hi', usage: { inputTokens: 1, outputTokens: 2 } });
   assert.equal(requests.length, 2);
   assert.equal(requests[1].url, 'https://api.openai.com/v1/chat/completions');
   assert.equal(requests[1].body.model, 'big');
   assert.equal(requests[1].headers.authorization, 'Bearer k');
+  assert.deepEqual(requests[1].body.response_format, { type: 'json_schema', json_schema: { name: 'thing', strict: true, schema: schema.schema } });
 
   const anthropic = createLlmClient(loadLlmConfig({ LLM_PROVIDER: 'anthropic', LLM_API_KEY: 'k', LLM_MODEL: 'm' }), { fetchImpl });
-  const b = await anthropic.complete({ agent: 'generator', system: 's', user: 'u', maxTokens: 50 });
+  const b = await anthropic.complete({ agent: 'generator', system: 's', user: 'u', maxTokens: 50, schema });
   assert.deepEqual(b, { text: 'hi', usage: { inputTokens: 3, outputTokens: 4 } });
   assert.equal(requests[2].url, 'https://api.anthropic.com/v1/messages');
   assert.equal(requests[2].headers['x-api-key'], 'k');
+  assert.deepEqual(requests[2].body.tool_choice, { type: 'tool', name: 'thing' });
+  assert.deepEqual(requests[2].body.tools[0].input_schema, schema.schema);
+
+  const loose = createLlmClient(loadLlmConfig({ LLM_API_KEY: 'k', LLM_MODEL: 'm', LLM_ENFORCE_SCHEMA: 'false' }), { fetchImpl });
+  await loose.complete({ agent: 'generator', system: 's', user: 'u', maxTokens: 50, schema });
+  assert.equal(requests[3].body.response_format, undefined);
 
   assert.throws(() => createLlmClient(loadLlmConfig({})), /LLM_API_KEY/);
 

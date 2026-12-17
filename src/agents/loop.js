@@ -5,6 +5,20 @@ import { evaluateRound, pickFinal } from './evaluator.js';
 
 export const DEFAULT_LOOP = { rounds: 5, ideasPerRound: 100, topK: 20, finalK: 10, batchSize: 25 };
 
+const AUDIO_LABEL = { clip_audio: "clip's own audio, no music", music_over_clip: 'song over the clip audio', music_only: 'song only, clip muted' };
+
+function clipLine(clip) {
+  const ep = clip.season != null && clip.episode != null ? ` S${clip.season}E${clip.episode}` : '';
+  const title = clip.episodeTitle ? ` "${clip.episodeTitle}"` : '';
+  const at = clip.section.approxTimestamp ? ` (${clip.section.approxTimestamp})` : '';
+  return `${clip.source}${ep}${title} (${clip.type})${at}: ${clip.section.description}`;
+}
+
+function audioLine(audio) {
+  const song = audio.music ? `: ${audio.music.track} by ${audio.music.artist} (${audio.music.version})` : '';
+  return `${AUDIO_LABEL[audio.mode]}${song}`;
+}
+
 export function renderReport({ niche, final, usage, options }) {
   const lines = [
     `# ${niche.name}: top ${final.length} Reel ideas`,
@@ -12,7 +26,7 @@ export function renderReport({ niche, final, usage, options }) {
     `${options.rounds} rounds x ${options.ideasPerRound} ideas, top ${options.topK} commented per round.`,
     `Tokens used: ${usage.totalTokens.toLocaleString('en-US')}${usage.costUsd != null ? ` (about $${usage.costUsd})` : ''}.`,
     '',
-    'Scores are LLM estimates, not measured predictions. Verify each clip exists and check usage rights before editing.',
+    'Scores are LLM estimates, not measured predictions. Verify each clip exists and check usage rights before editing. The structured clip reference for each idea is in final.json.',
     '',
   ];
   final.forEach((idea, i) => {
@@ -20,8 +34,10 @@ export function renderReport({ niche, final, usage, options }) {
       `## ${i + 1}. ${idea.title || idea.overlayText} (${idea.id})`,
       '',
       `- **On-screen text:** ${idea.overlayText}`,
-      `- **Clip:** ${idea.clip.source} (${idea.clip.type}): ${idea.clip.scene}`,
-      `- **Music:** ${idea.music.track} by ${idea.music.artist} (${idea.music.version})`,
+      `- **Clip:** ${clipLine(idea.clip)}`,
+      `- **Section:** from "${idea.clip.section.startCue}" to "${idea.clip.section.endCue}"`,
+      `- **How to find it:** ${idea.evaluation.findabilityNote}`,
+      `- **Audio:** ${audioLine(idea.audio)}`,
       `- **Caption:** ${idea.caption}`,
       `- **Estimated chance of hitting target:** ${idea.final.viralProbability}%`,
       `- **Why:** ${idea.final.rationale}`,
@@ -60,14 +76,15 @@ export async function runIdeaLoop({ llm, tracker, niche, options = {}, outDir = 
     shortlist.push(...top);
     feedback = {
       guidance,
-      top: top.map((t) => ({ id: t.id, overlayText: t.overlayText, clip: t.clip, music: t.music, viralProbability: t.evaluation.viralProbability, comment: t.evaluation.comment })),
+      top: top.map((t) => ({ id: t.id, overlayText: t.overlayText, clip: t.clip, audio: t.audio, viralProbability: t.evaluation.viralProbability, comment: t.evaluation.comment })),
     };
     const record = { round, ideas, top, guidance };
     rounds.push(record);
     write(`round-${round}.json`, record);
-    log(`Round ${round}/${opts.rounds}: ${ideas.length} ideas, ${top.length} shortlisted, best ${Math.max(...top.map((t) => t.evaluation.viralProbability))}% (${tracker.summary().totalTokens} tokens so far)`);
+    log(`Round ${round}/${opts.rounds}: ${ideas.length} ideas, ${top.length} shortlisted, best ${top.length ? `${Math.max(...top.map((t) => t.evaluation.viralProbability))}%` : 'n/a'} (${tracker.summary().totalTokens} tokens so far)`);
   }
 
+  if (!shortlist.length) throw new Error('The evaluator judged no idea findable in any round; nothing to show.');
   const final = await pickFinal({ llm, tracker, niche, candidates: shortlist, finalK: opts.finalK });
   const usage = tracker.summary();
   const report = renderReport({ niche, final, usage, options: opts });

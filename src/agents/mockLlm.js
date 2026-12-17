@@ -15,8 +15,17 @@ export function createMockLlm() {
             return {
               title: `Mock idea ${n}`,
               overlayText: `Mock overlay text ${n}`,
-              clip: { source: `Mock Movie ${n % 7}`, type: 'movie', scene: `Placeholder character says line ${n} in the final act` },
-              music: { track: `Mock Song ${n % 5}`, artist: 'Mock Artist', version: 'original' },
+              clip: {
+                source: `Mock Movie ${n % 7}`,
+                type: 'movie',
+                season: null,
+                episode: null,
+                episodeTitle: null,
+                section: { startCue: `Placeholder line ${n}`, endCue: `Placeholder reaction ${n}`, description: `Placeholder character says line ${n}`, approxTimestamp: null },
+              },
+              audio: n % 3 === 0
+                ? { mode: 'clip_audio', music: null }
+                : { mode: 'music_over_clip', music: { track: `Mock Song ${n % 5}`, artist: 'Mock Artist', version: 'original' } },
               caption: `Mock caption ${n}`,
               refines: null,
             };
@@ -26,8 +35,10 @@ export function createMockLlm() {
         body = {
           top: meta.ids.slice(0, meta.topK).map((id, i) => ({
             id,
+            findable: true,
+            findabilityNote: 'Mock: search the movie title plus the quoted line.',
             viralProbability: 60 - i,
-            scores: { hook: 7, shareability: 7, clipFit: 6, originality: 6, feasibility: 8 },
+            scores: { hook: 7, shareability: 7, clipFit: 6, audioFit: 6, originality: 6 },
             comment: 'Mock comment: shorten the overlay text.',
           })),
           guidance: 'Mock guidance.',

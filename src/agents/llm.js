@@ -26,6 +26,8 @@ export function loadLlmConfig(env = process.env) {
     },
     maxCostUsd: num('IDEA_MAX_COST_USD'),
     maxTotalTokens: num('IDEA_MAX_TOTAL_TOKENS') ?? 1_500_000,
+    // Enforce the agents' JSON schemas at the API; turn off for endpoints without structured outputs.
+    enforceSchema: !/^(0|false|off|no)$/i.test(env.LLM_ENFORCE_SCHEMA || ''),
   };
 }
 
@@ -83,22 +85,34 @@ async function postJson(url, headers, body, fetchImpl) {
   return JSON.parse(text);
 }
 
-// Returns { complete({ agent, system, user, maxTokens }) -> { text, usage } }.
+// Returns { complete({ agent, system, user, maxTokens, schema }) -> { text, usage } }.
+// `schema` ({ name, schema }) makes the API constrain the reply to that JSON Schema.
 export function createLlmClient(config, { fetchImpl = globalThis.fetch, maxRetries = 3, retryBaseMs = 2000 } = {}) {
   if (!config.apiKey) throw new Error('LLM_API_KEY is not set');
 
-  async function callOnce({ agent, system, user, maxTokens }) {
+  async function callOnce({ agent, system, user, maxTokens, schema }) {
+    const enforced = config.enforceSchema !== false && schema ? schema : null;
     const model = config.models[agent];
     if (!model) throw new Error(`No model configured for "${agent}" (set LLM_MODEL or IDEA_${agent.toUpperCase()}_MODEL)`);
     if (config.provider === 'anthropic') {
       const data = await postJson(
         `${config.baseUrl}/messages`,
         { 'x-api-key': config.apiKey, 'anthropic-version': '2023-06-01' },
-        { model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] },
+        {
+          model,
+          max_tokens: maxTokens,
+          system,
+          messages: [{ role: 'user', content: user }],
+          ...(enforced && {
+            tools: [{ name: enforced.name, description: 'Return the result.', input_schema: enforced.schema }],
+            tool_choice: { type: 'tool', name: enforced.name },
+          }),
+        },
         fetchImpl,
       );
+      const toolUse = (data.content || []).find((c) => c.type === 'tool_use');
       return {
-        text: (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join(''),
+        text: toolUse ? JSON.stringify(toolUse.input) : (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join(''),
         usage: { inputTokens: data.usage?.input_tokens || 0, outputTokens: data.usage?.output_tokens || 0 },
       };
     }
@@ -109,6 +123,7 @@ export function createLlmClient(config, { fetchImpl = globalThis.fetch, maxRetri
         model,
         max_completion_tokens: maxTokens,
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+        ...(enforced && { response_format: { type: 'json_schema', json_schema: { name: enforced.name, strict: true, schema: enforced.schema } } }),
       },
       fetchImpl,
     );

@@ -87,7 +87,14 @@ Set `PUBLIC_BASE_URL` in `.env` to the tunnel's HTTPS origin (e.g. `https://abc1
 
 ## Reel Idea Agents
 
-`npm run ideas` runs two LLM agents in a feedback loop to produce Reel ideas for a niche. Every idea is a named scene from an existing movie / TV show / stream, an on-screen text overlay, and a specific existing song or an existing remix of one (no AI-generated footage or music). Ideas without a named scene or a song title and artist are discarded before evaluation.
+`npm run ideas` runs two LLM agents in a feedback loop to produce Reel ideas for a niche. Every idea is a clip from an existing movie / TV show / stream plus an on-screen text overlay (no AI-generated footage or music).
+
+The agents exchange JSON whose shape is enforced by the model API (OpenAI structured outputs, or a forced tool call on Anthropic) using the schemas in `src/agents/schemas.js`; set `LLM_ENFORCE_SCHEMA=false` for endpoints that do not support this. Each idea carries:
+
+- `clip`: source, type, season / episode / episode title, and a `section` (start cue, end cue, description, approximate timestamp) that can be handed to another agent to locate the footage.
+- `audio`: a `mode` of `clip_audio` (the clip's own sound, no music), `music_over_clip`, or `music_only` (clip muted), and `music` (track, artist, version of an existing song or existing remix), which is `null` for `clip_audio`.
+
+The evaluator marks each idea `findable` (could another agent find this exact section with only a Google search?) and only findable ideas are shortlisted.
 
 1. The **idea generator** proposes 100 ideas (4 parallel batches of 25).
 2. The **evaluator** estimates each idea's chance of reaching the viral target (default 100K views / 20K likes / 20K shares), then ranks and comments on the best 20.

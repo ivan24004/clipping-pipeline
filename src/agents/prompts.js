@@ -13,16 +13,15 @@ function nicheBlock(niche) {
 
 const FORMAT_RULES = `Video format (hard rules):
 - 5-20 second vertical Instagram Reel.
-- Footage is ONLY an existing clip from a real movie, TV show, or stream. No AI-generated video, images, or voiceover.
+- Footage is ONLY an existing clip from a real movie, TV show, or stream. No AI-generated video, images, voiceover, or music.
 - One on-screen text overlay (aim for 10 words or fewer) supplies the joke/insight by re-contextualizing the clip for the niche.
-- Named scene: state exactly which scene it is (who is in it, what is said or done, and the episode or point in the film when you know it). Never write "any episode", "a scene where", "find a moment", or leave the choice to the editor.
-- Only cite scenes you are confident really exist. Prefer iconic, widely memed scenes that people recognize with the sound off.
-- Music: one specific existing song (title and artist), either the original or a named existing remix / sped-up / slowed version of it. No mood-only descriptions and no AI-generated music.
+- Clip reference: it is handed to another agent that must locate the exact footage using only a Google search. Give the source, season/episode/episode title for TV (or streamer, event and date for streams), and the exact section: the named character and quoted line (or specific action) it starts on, the one it ends on, and what literally happens on screen. A cue like "a character reacts" or "someone explains something" identifies nothing; if you cannot name who does what, pick a scene you know better. Use null for a number or timestamp you are not sure of rather than guessing, and only cite scenes you are confident really exist.
+- Audio: decide per idea, do not default to one mode. "clip_audio" keeps only the clip's own sound (music is null) and suits scenes whose dialogue or sound is the joke. "music_over_clip" layers a song over the clip's sound. "music_only" mutes the clip and plays only the song and suits reaction shots and scenes that read with the sound off, where a recognizable song adds the punchline. Any song must be a specific existing one (title and artist), either the original or a named existing remix / sped-up / slowed version.
 
 What makes these go viral:
 - The first second hooks: the overlay is readable instantly and the clip opens on the reaction, not the setup.
 - It names a situation people recognize and want to send to a specific friend.
-- The clip and the song are both instantly recognizable, and the song's best-known moment lines up with the punchline.
+- The clip is iconic enough to recognize with the sound off; when a song is used it is instantly recognizable and its best-known moment lines up with the punchline.
 - It works for people outside the niche and loops cleanly.`;
 
 export function generatorPrompt({ niche, count, feedback, avoidTitles }) {
@@ -38,9 +37,6 @@ export function generatorPrompt({ niche, count, feedback, avoidTitles }) {
   if (avoidTitles?.length) {
     parts.push(`Do not repeat these already-proposed ideas:\n${avoidTitles.join(' | ')}`);
   }
-  parts.push(
-    'Respond with JSON only: {"ideas":[{"title":"short internal name","overlayText":"exact on-screen text","clip":{"source":"title of movie/show/stream","type":"movie|tv|stream","scene":"the named scene: who, what is said or done, episode or point in the film"},"music":{"track":"song title","artist":"artist","version":"original, or the named remix / sped-up / slowed version"},"caption":"post caption","refines":"id of the idea this improves, or null"}]}',
-  );
   return { system, user: parts.join('\n\n') };
 }
 
@@ -49,14 +45,13 @@ function targetLine(niche) {
   return `at least ${t.views.toLocaleString('en-US')} views, ${t.likes.toLocaleString('en-US')} likes, or ${t.shares.toLocaleString('en-US')} shares`;
 }
 
-const compactIdea = (i) => ({ id: i.id, title: i.title, overlayText: i.overlayText, clip: i.clip, music: i.music, caption: i.caption });
+const compactIdea = (i) => ({ id: i.id, title: i.title, overlayText: i.overlayText, clip: i.clip, audio: i.audio, caption: i.caption });
 
 export function evaluatorPrompt({ niche, ideas, topK }) {
-  const system = `You are a ruthless Instagram Reels virality evaluator.\n${nicheBlock(niche)}\n\n${FORMAT_RULES}\n\nYou estimate how likely each idea is to reach ${targetLine(niche)}. Judge hook strength in the first second, relatability, shareability ("send this to the friend who..."), how recognizable the clip is, how well the song fits and how recognizable it is, originality, and feasibility (the clip must really exist and be findable). Do not shortlist an idea whose scene is not specifically named, whose scene you doubt exists, or whose music is not a real existing song, unless too few ideas pass; then include the least bad ones, score their feasibility low, and say what is wrong. Always return at least one idea. Be calibrated: most Reels never reach that target, so probabilities above 30 should be rare and reserved for ideas with an iconic clip, a recognizable song, and a hook that lands in one second.`;
+  const system = `You are a ruthless Instagram Reels virality evaluator.\n${nicheBlock(niche)}\n\n${FORMAT_RULES}\n\nYou estimate how likely each idea is to reach ${targetLine(niche)}. Judge hook strength in the first second, relatability, shareability ("send this to the friend who..."), how recognizable the clip is, how well the audio choice fits (clip sound, song over it, or song only), and originality. For every idea you list, decide "findable": could another agent reasonably find this exact clip section using only a Google search, given the reference as written? A show or episode alone is not enough: the cues must name who says or does what, so that a searcher lands on these exact 5-20 seconds and not just the episode. Answer false when the cues are generic and would match many moments, when you doubt the scene exists, or when the episode details look guessed or do not match the show. Shortlist only findable ideas; if fewer than the requested number qualify, return fewer. Be calibrated: most Reels never reach that target, so probabilities above 30 should be rare and reserved for ideas with an iconic clip, audio that fits, and a hook that lands in one second.`;
   const user = [
     `Here are ${ideas.length} ideas:\n${JSON.stringify(ideas.map(compactIdea))}`,
-    `Pick the best ${Math.min(topK, ideas.length)}, ranked best first, and comment on each with a concrete improvement.`,
-    'Respond with JSON only: {"top":[{"id":"idea id","viralProbability":0-100,"scores":{"hook":1-10,"shareability":1-10,"clipFit":1-10,"audioFit":1-10,"originality":1-10,"feasibility":1-10},"comment":"what works and exactly what to change to raise its chance of going viral"}],"guidance":"3-6 sentences on patterns that scored well or badly this round, to steer the next batch"}',
+    `Pick up to ${Math.min(topK, ideas.length)} of the best findable ideas, ranked best first, and comment on each with a concrete improvement.`,
   ].join('\n\n');
   return { system, user };
 }
@@ -64,9 +59,8 @@ export function evaluatorPrompt({ niche, ideas, topK }) {
 export function finalPrompt({ niche, candidates, finalK }) {
   const system = `You are a ruthless Instagram Reels virality evaluator making the final cut for a human reviewer.\n${nicheBlock(niche)}\n\n${FORMAT_RULES}`;
   const user = [
-    `These are the shortlisted ideas from all rounds, with your earlier scores and comments:\n${JSON.stringify(candidates.map((c) => ({ ...compactIdea(c), viralProbability: c.evaluation.viralProbability, comment: c.evaluation.comment })))}`,
+    `These are the shortlisted ideas from all rounds, with your earlier scores and comments:\n${JSON.stringify(candidates.map((c) => ({ ...compactIdea(c), viralProbability: c.evaluation.viralProbability, findabilityNote: c.evaluation.findabilityNote, comment: c.evaluation.comment })))}`,
     `Pick the ${Math.min(finalK, candidates.length)} ideas most likely to reach ${targetLine(niche)}, ranked best first. Prefer variety: do not pick near-duplicates or two versions of the same idea. Keep probabilities calibrated: most Reels never reach that target.`,
-    'Respond with JSON only: {"final":[{"id":"idea id","viralProbability":0-100,"rationale":"why this is worth a human\'s time","risks":"what could stop it (clip hard to find, rights, niche too narrow...)"}]}',
   ].join('\n\n');
   return { system, user };
 }
