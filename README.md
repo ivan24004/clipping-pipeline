@@ -84,3 +84,37 @@ Set `PUBLIC_BASE_URL` in `.env` to the tunnel's HTTPS origin (e.g. `https://abc1
 4. Exchange your short-lived user token for a **60-day long-lived token** via `GET https://graph.facebook.com/v21.0/oauth/access_token?grant_type=fb_exchange_token&client_id=...&client_secret=...&fb_exchange_token=...`.
 5. Look up your linked Facebook Page ID (`GET /me/accounts`) and then query `GET /{page-id}?fields=instagram_business_account` to obtain your `IG_USER_ID`.
 6. Set `IG_ACCESS_TOKEN` and `IG_USER_ID` in `.env`.
+
+## Reel Idea Agents
+
+`npm run ideas` runs two LLM agents in a feedback loop to produce Reel ideas for a niche. Every idea is an existing movie / TV / stream clip plus an on-screen text overlay and background music (no AI-generated footage).
+
+1. The **idea generator** proposes 100 ideas (4 parallel batches of 25).
+2. The **evaluator** estimates each idea's chance of reaching the viral target (default 100K views / 20K likes / 20K shares), then ranks and comments on the best 20.
+3. Those comments and the evaluator's guidance feed the next round. This repeats 5 times.
+4. The evaluator picks the final 10 from all shortlisted ideas for human review.
+
+```bash
+npm run ideas -- --niche boardgames            # full run: 5 x 100 ideas -> top 10
+npm run ideas -- --dry-run --rounds 2 --ideas 10 --top 3 --final 2   # offline smoke test, no API key
+```
+
+Output goes to `data/idea-runs/<niche>-<timestamp>/`: `round-N.json` (all ideas, shortlist, comments), `final.json`, and `report.md`.
+
+### Configuration
+
+Set `LLM_API_KEY` and `LLM_MODEL` in `.env`. `LLM_PROVIDER=openai` works with any OpenAI-compatible endpoint (set `LLM_BASE_URL` for OpenRouter and similar); `LLM_PROVIDER=anthropic` uses the Anthropic Messages API.
+
+### Cost
+
+A full run makes 26 LLM calls (20 generator, 6 evaluator). To keep it cheap, set `IDEA_GENERATOR_MODEL` to a small model and `IDEA_EVALUATOR_MODEL` to a stronger one; the generator produces most of the tokens. The run aborts if it exceeds `IDEA_MAX_TOTAL_TOKENS` (default 1,500,000) or `IDEA_MAX_COST_USD` (needs the `IDEA_*_PRICE` values, in USD per 1M tokens). The report shows tokens used and, when prices are set, cost.
+
+### Adding a Niche
+
+Copy `src/agents/niches/boardgames.json` to a new file, edit `id`, `name`, `audience`, `tone`, `themes`, `clipSources`, `avoid`, and optionally `viralTarget`, then run `npm run ideas -- --niche <id>` (or pass a path to any `.json` file).
+
+### Caveats
+
+- Virality percentages are model estimates, not calibrated predictions.
+- Models can cite scenes that do not exist. Confirm each clip before editing.
+- Reusing movie, TV, and stream footage and commercial music can trigger copyright claims; check rights for each clip and track.

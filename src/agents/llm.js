@@ -1,0 +1,159 @@
+// Minimal provider-agnostic chat client (OpenAI-compatible or Anthropic) with usage/cost tracking.
+
+export class BudgetExceededError extends Error {}
+
+export function loadLlmConfig(env = process.env) {
+  const provider = (env.LLM_PROVIDER || 'openai').toLowerCase();
+  const num = (v) => (v === undefined || v === '' ? null : Number(v));
+  return {
+    provider,
+    apiKey: env.LLM_API_KEY || '',
+    baseUrl: (env.LLM_BASE_URL || (provider === 'anthropic' ? 'https://api.anthropic.com/v1' : 'https://api.openai.com/v1')).replace(/\/+$/, ''),
+    models: {
+      generator: env.IDEA_GENERATOR_MODEL || env.LLM_MODEL || '',
+      evaluator: env.IDEA_EVALUATOR_MODEL || env.LLM_MODEL || '',
+    },
+    // USD per 1M tokens; optional, only used for cost reporting and the USD budget.
+    prices: {
+      generator: { input: num(env.IDEA_GENERATOR_INPUT_PRICE), output: num(env.IDEA_GENERATOR_OUTPUT_PRICE) },
+      evaluator: { input: num(env.IDEA_EVALUATOR_INPUT_PRICE), output: num(env.IDEA_EVALUATOR_OUTPUT_PRICE) },
+    },
+    maxCostUsd: num(env.IDEA_MAX_COST_USD),
+    maxTotalTokens: num(env.IDEA_MAX_TOTAL_TOKENS) ?? 1_500_000,
+  };
+}
+
+export function createUsageTracker({ prices = {}, maxCostUsd = null, maxTotalTokens = null } = {}) {
+  const byAgent = {};
+  const tracker = {
+    record(agent, { inputTokens = 0, outputTokens = 0 }) {
+      const u = (byAgent[agent] ||= { calls: 0, inputTokens: 0, outputTokens: 0 });
+      u.calls += 1;
+      u.inputTokens += inputTokens;
+      u.outputTokens += outputTokens;
+    },
+    summary() {
+      let totalTokens = 0;
+      let costUsd = 0;
+      let costKnown = true;
+      for (const [agent, u] of Object.entries(byAgent)) {
+        totalTokens += u.inputTokens + u.outputTokens;
+        const p = prices[agent];
+        if (p && p.input != null && p.output != null) {
+          costUsd += (u.inputTokens * p.input + u.outputTokens * p.output) / 1e6;
+        } else {
+          costKnown = false;
+        }
+      }
+      return { byAgent, totalTokens, costUsd: costKnown ? Number(costUsd.toFixed(4)) : null };
+    },
+    assertWithinBudget() {
+      const s = tracker.summary();
+      if (maxTotalTokens != null && s.totalTokens > maxTotalTokens) {
+        throw new BudgetExceededError(`Token budget exceeded: ${s.totalTokens} > ${maxTotalTokens}`);
+      }
+      if (maxCostUsd != null && s.costUsd != null && s.costUsd > maxCostUsd) {
+        throw new BudgetExceededError(`Cost budget exceeded: $${s.costUsd} > $${maxCostUsd}`);
+      }
+    },
+  };
+  return tracker;
+}
+
+async function postJson(url, headers, body, fetchImpl) {
+  const res = await fetchImpl(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    const err = new Error(`LLM request failed (${res.status}): ${text.slice(0, 500)}`);
+    err.status = res.status;
+    throw err;
+  }
+  return JSON.parse(text);
+}
+
+// Returns { complete({ agent, system, user, maxTokens }) -> { text, usage } }.
+export function createLlmClient(config, { fetchImpl = globalThis.fetch, maxRetries = 3, retryBaseMs = 2000 } = {}) {
+  if (!config.apiKey) throw new Error('LLM_API_KEY is not set');
+
+  async function callOnce({ agent, system, user, maxTokens }) {
+    const model = config.models[agent];
+    if (!model) throw new Error(`No model configured for "${agent}" (set LLM_MODEL or IDEA_${agent.toUpperCase()}_MODEL)`);
+    if (config.provider === 'anthropic') {
+      const data = await postJson(
+        `${config.baseUrl}/messages`,
+        { 'x-api-key': config.apiKey, 'anthropic-version': '2023-06-01' },
+        { model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] },
+        fetchImpl,
+      );
+      return {
+        text: (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join(''),
+        usage: { inputTokens: data.usage?.input_tokens || 0, outputTokens: data.usage?.output_tokens || 0 },
+      };
+    }
+    const data = await postJson(
+      `${config.baseUrl}/chat/completions`,
+      { authorization: `Bearer ${config.apiKey}` },
+      {
+        model,
+        max_completion_tokens: maxTokens,
+        messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+      },
+      fetchImpl,
+    );
+    return {
+      text: data.choices?.[0]?.message?.content || '',
+      usage: { inputTokens: data.usage?.prompt_tokens || 0, outputTokens: data.usage?.completion_tokens || 0 },
+    };
+  }
+
+  return {
+    async complete(request) {
+      let lastErr;
+      for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+        try {
+          return await callOnce(request);
+        } catch (err) {
+          lastErr = err;
+          const retryable = !err.status || err.status === 429 || err.status >= 500;
+          if (!retryable || attempt === maxRetries) break;
+          await new Promise((r) => setTimeout(r, retryBaseMs * 2 ** attempt));
+        }
+      }
+      throw lastErr;
+    },
+  };
+}
+
+export function parseJsonResponse(text) {
+  const trimmed = String(text).trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const candidate = fenced ? fenced[1] : trimmed;
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const start = candidate.search(/[[{]/);
+    const end = Math.max(candidate.lastIndexOf('}'), candidate.lastIndexOf(']'));
+    if (start === -1 || end <= start) throw new Error('LLM response did not contain JSON');
+    return JSON.parse(candidate.slice(start, end + 1));
+  }
+}
+
+// Calls the LLM, records usage, and re-asks when the reply is not valid JSON.
+export async function completeJson({ llm, tracker, request, validate = (v) => v, jsonRetries = 1 }) {
+  let lastErr;
+  for (let attempt = 0; attempt <= jsonRetries; attempt += 1) {
+    tracker?.assertWithinBudget();
+    const { text, usage } = await llm.complete(request);
+    tracker?.record(request.agent, usage || {});
+    try {
+      return validate(parseJsonResponse(text));
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw new Error(`${request.agent} returned unusable output: ${lastErr.message}`);
+}

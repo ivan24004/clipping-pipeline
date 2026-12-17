@@ -1,0 +1,23 @@
+{
+  "id": "boardgames",
+  "name": "Board games",
+  "audience": "Hobby and casual board gamers, game-night hosts, families, and people who rage at Monopoly or Catan",
+  "tone": "Relatable, funny, slightly chaotic; insider humor that non-gamers still understand",
+  "themes": [
+    "game-night betrayal and table-flipping moments",
+    "rules arguments and the friend who never reads the rulebook",
+    "analysis paralysis and turns that take forever",
+    "Monopoly, Catan, Uno, Risk, chess, D&D-adjacent tabletop culture",
+    "buying more games than you play (shelf of shame)",
+    "teaching games to newcomers"
+  ],
+  "clipSources": [
+    "well-known movie scenes (not necessarily about board games) that map onto a game-night emotion",
+    "TV sitcom and drama scenes, including scenes where characters actually play games",
+    "streamer / podcast / actual-play moments (Twitch, YouTube) with strong reactions"
+  ],
+  "avoid": [
+    "obscure rules jokes only experts understand",
+    "anything requiring AI-generated video, images, or voiceover"
+  ]
+}

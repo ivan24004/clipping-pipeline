@@ -1,0 +1,77 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { generateIdeas, ideaKey } from './generator.js';
+import { evaluateRound, pickFinal } from './evaluator.js';
+
+export const DEFAULT_LOOP = { rounds: 5, ideasPerRound: 100, topK: 20, finalK: 10, batchSize: 25 };
+
+export function renderReport({ niche, final, usage, options }) {
+  const lines = [
+    `# ${niche.name}: top ${final.length} Reel ideas`,
+    '',
+    `${options.rounds} rounds x ${options.ideasPerRound} ideas, top ${options.topK} commented per round.`,
+    `Tokens used: ${usage.totalTokens.toLocaleString('en-US')}${usage.costUsd != null ? ` (about $${usage.costUsd})` : ''}.`,
+    '',
+    'Scores are LLM estimates, not measured predictions. Verify each clip exists and check usage rights before editing.',
+    '',
+  ];
+  final.forEach((idea, i) => {
+    lines.push(
+      `## ${i + 1}. ${idea.title || idea.overlayText} (${idea.id})`,
+      '',
+      `- **On-screen text:** ${idea.overlayText}`,
+      `- **Clip:** ${idea.clip.source} (${idea.clip.type}): ${idea.clip.scene}`,
+      `- **Music:** ${idea.music}`,
+      `- **Caption:** ${idea.caption}`,
+      `- **Estimated chance of hitting target:** ${idea.final.viralProbability}%`,
+      `- **Why:** ${idea.final.rationale}`,
+      `- **Risks:** ${idea.final.risks}`,
+      `- **Round comment:** ${idea.evaluation.comment}`,
+      '',
+    );
+  });
+  return lines.join('\n');
+}
+
+// generate N -> evaluator comments on top K -> feed back, repeated; then the evaluator picks the final K.
+export async function runIdeaLoop({ llm, tracker, niche, options = {}, outDir = null, log = () => {} }) {
+  const opts = { ...DEFAULT_LOOP, ...options };
+  const write = (name, data) => {
+    if (!outDir) return;
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(path.join(outDir, name), typeof data === 'string' ? data : JSON.stringify(data, null, 2));
+  };
+
+  const seenKeys = new Set();
+  const avoidTitles = [];
+  const shortlist = [];
+  const rounds = [];
+  let feedback = null;
+
+  for (let round = 1; round <= opts.rounds; round += 1) {
+    const ideas = await generateIdeas({
+      llm, tracker, niche, round, count: opts.ideasPerRound, batchSize: opts.batchSize, feedback, seenKeys, avoidTitles,
+    });
+    for (const idea of ideas) {
+      seenKeys.add(ideaKey(idea));
+      avoidTitles.push(idea.title || idea.overlayText);
+    }
+    const { top, guidance } = await evaluateRound({ llm, tracker, niche, ideas, topK: opts.topK });
+    shortlist.push(...top);
+    feedback = {
+      guidance,
+      top: top.map((t) => ({ id: t.id, overlayText: t.overlayText, clip: t.clip.source, viralProbability: t.evaluation.viralProbability, comment: t.evaluation.comment })),
+    };
+    const record = { round, ideas, top, guidance };
+    rounds.push(record);
+    write(`round-${round}.json`, record);
+    log(`Round ${round}/${opts.rounds}: ${ideas.length} ideas, ${top.length} shortlisted, best ${Math.max(...top.map((t) => t.evaluation.viralProbability))}% (${tracker.summary().totalTokens} tokens so far)`);
+  }
+
+  const final = await pickFinal({ llm, tracker, niche, candidates: shortlist, finalK: opts.finalK });
+  const usage = tracker.summary();
+  const report = renderReport({ niche, final, usage, options: opts });
+  write('final.json', { niche: niche.id, options: opts, usage, final });
+  write('report.md', report);
+  return { rounds, final, usage, report, outDir };
+}

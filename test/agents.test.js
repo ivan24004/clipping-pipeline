@@ -1,0 +1,149 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { BudgetExceededError, createLlmClient, createUsageTracker, loadLlmConfig, parseJsonResponse } from '../src/agents/llm.js';
+import { createMockLlm } from '../src/agents/mockLlm.js';
+import { loadNiche, normalizeNiche } from '../src/agents/niche.js';
+import { generateIdeas } from '../src/agents/generator.js';
+import { evaluateRound } from '../src/agents/evaluator.js';
+import { runIdeaLoop } from '../src/agents/loop.js';
+
+test('full loop: 5 rounds of 100 ideas, top 20 commented each round, final 10', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'idea-run-'));
+  const llm = createMockLlm();
+  const tracker = createUsageTracker();
+  const result = await runIdeaLoop({ llm, tracker, niche: loadNiche('boardgames'), outDir });
+
+  assert.equal(result.rounds.length, 5);
+  for (const r of result.rounds) {
+    assert.equal(r.ideas.length, 100);
+    assert.equal(r.top.length, 20);
+    assert.ok(r.top.every((t) => t.evaluation.comment));
+  }
+  assert.equal(result.final.length, 10);
+  assert.equal(new Set(result.rounds.flatMap((r) => r.ideas.map((i) => i.overlayText))).size, 500);
+
+  // 4 generator batches + 1 evaluation per round, plus the final pick.
+  assert.equal(llm.calls.length, 5 * 5 + 1);
+  const round2Gen = llm.calls.find((c) => c.meta.kind === 'generate' && c.meta.round === 2);
+  assert.match(round2Gen.user, /Mock guidance\./);
+  assert.match(round2Gen.user, /Mock comment: shorten the overlay text\./);
+  const round1Gen = llm.calls.find((c) => c.meta.kind === 'generate' && c.meta.round === 1);
+  assert.doesNotMatch(round1Gen.user, /Evaluator guidance/);
+
+  assert.ok(fs.existsSync(path.join(outDir, 'round-5.json')));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(outDir, 'final.json'), 'utf8')).final.length, 10);
+  assert.match(fs.readFileSync(path.join(outDir, 'report.md'), 'utf8'), /## 10\. /);
+  fs.rmSync(outDir, { recursive: true, force: true });
+});
+
+test('generator drops duplicates and malformed ideas, then tops up', async () => {
+  let call = 0;
+  const llm = {
+    async complete({ meta }) {
+      call += 1;
+      const ideas = call === 1
+        ? [
+            { title: 'a', overlayText: 'Same text', clip: { source: 'Jumanji', type: 'movie', scene: 's' } },
+            { title: 'b', overlayText: 'same TEXT!', clip: { source: 'Jumanji', type: 'movie', scene: 's' } },
+            { title: 'c', overlayText: '', clip: { source: 'X' } },
+            { title: 'd', overlayText: 'Already seen', clip: { source: 'Clue', type: 'movie', scene: 's' } },
+          ]
+        : Array.from({ length: meta.count }, (_, i) => ({ title: `t${i}`, overlayText: `fresh ${call}-${i}`, clip: { source: 'Clue', type: 'weird', scene: 's' } }));
+      return { text: `Here you go:\n\`\`\`json\n${JSON.stringify({ ideas })}\n\`\`\``, usage: {} };
+    },
+  };
+  const ideas = await generateIdeas({ llm, niche: loadNiche('boardgames'), round: 1, count: 4, seenKeys: new Set(['already seen']) });
+  assert.equal(ideas.length, 4);
+  assert.deepEqual(ideas.map((i) => i.id), ['r1-001', 'r1-002', 'r1-003', 'r1-004']);
+  assert.equal(ideas[0].overlayText, 'Same text');
+  assert.equal(ideas[1].clip.type, 'unknown');
+});
+
+test('evaluator ignores unknown and duplicate ids, clamps scores, and retries on bad JSON', async () => {
+  const ideas = [1, 2, 3].map((n) => ({ id: `r1-00${n}`, title: `t${n}`, overlayText: `o${n}`, clip: { source: 's', type: 'tv', scene: 'x' } }));
+  let call = 0;
+  const llm = {
+    async complete() {
+      call += 1;
+      if (call === 1) return { text: 'not json', usage: { inputTokens: 10, outputTokens: 2 } };
+      return {
+        text: JSON.stringify({
+          top: [
+            { id: 'r1-002', viralProbability: 250, scores: { hook: 99 }, comment: 'good' },
+            { id: 'made-up', viralProbability: 90, comment: 'x' },
+            { id: 'r1-002', viralProbability: 10, comment: 'dup' },
+            { id: 'r1-003', viralProbability: 30, comment: 'ok' },
+          ],
+          guidance: 'g',
+        }),
+        usage: { inputTokens: 10, outputTokens: 20 },
+      };
+    },
+  };
+  const tracker = createUsageTracker();
+  const { top, guidance } = await evaluateRound({ llm, tracker, niche: loadNiche('boardgames'), ideas, topK: 20 });
+  assert.deepEqual(top.map((t) => t.id), ['r1-002', 'r1-003']);
+  assert.equal(top[0].evaluation.viralProbability, 100);
+  assert.equal(top[0].evaluation.scores.hook, 10);
+  assert.equal(guidance, 'g');
+  assert.equal(tracker.summary().byAgent.evaluator.calls, 2);
+});
+
+test('usage tracker reports cost and enforces budgets', async () => {
+  const tracker = createUsageTracker({ prices: { generator: { input: 1, output: 2 } }, maxCostUsd: 0.5 });
+  tracker.record('generator', { inputTokens: 100_000, outputTokens: 100_000 });
+  assert.equal(tracker.summary().costUsd, 0.3);
+  tracker.assertWithinBudget();
+  tracker.record('generator', { inputTokens: 100_000, outputTokens: 100_000 });
+  assert.throws(() => tracker.assertWithinBudget(), BudgetExceededError);
+
+  const tokenCapped = createUsageTracker({ maxTotalTokens: 50 });
+  await assert.rejects(
+    runIdeaLoop({ llm: createMockLlm(), tracker: tokenCapped, niche: loadNiche('boardgames'), options: { rounds: 2, ideasPerRound: 5, topK: 2, finalK: 1 } }),
+    BudgetExceededError,
+  );
+});
+
+test('LLM client speaks OpenAI-compatible and Anthropic APIs and retries on 429', async () => {
+  const requests = [];
+  let first = true;
+  const fetchImpl = async (url, init) => {
+    requests.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+    if (first) {
+      first = false;
+      return new Response('slow down', { status: 429 });
+    }
+    const body = url.endsWith('/messages')
+      ? { content: [{ type: 'text', text: 'hi' }], usage: { input_tokens: 3, output_tokens: 4 } }
+      : { choices: [{ message: { content: 'hi' } }], usage: { prompt_tokens: 1, completion_tokens: 2 } };
+    return new Response(JSON.stringify(body), { status: 200 });
+  };
+
+  const openai = createLlmClient(loadLlmConfig({ LLM_API_KEY: 'k', LLM_MODEL: 'm', IDEA_EVALUATOR_MODEL: 'big' }), { fetchImpl, retryBaseMs: 1 });
+  const a = await openai.complete({ agent: 'evaluator', system: 's', user: 'u', maxTokens: 50 });
+  assert.deepEqual(a, { text: 'hi', usage: { inputTokens: 1, outputTokens: 2 } });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].url, 'https://api.openai.com/v1/chat/completions');
+  assert.equal(requests[1].body.model, 'big');
+  assert.equal(requests[1].headers.authorization, 'Bearer k');
+
+  const anthropic = createLlmClient(loadLlmConfig({ LLM_PROVIDER: 'anthropic', LLM_API_KEY: 'k', LLM_MODEL: 'm' }), { fetchImpl });
+  const b = await anthropic.complete({ agent: 'generator', system: 's', user: 'u', maxTokens: 50 });
+  assert.deepEqual(b, { text: 'hi', usage: { inputTokens: 3, outputTokens: 4 } });
+  assert.equal(requests[2].url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(requests[2].headers['x-api-key'], 'k');
+
+  assert.throws(() => createLlmClient(loadLlmConfig({})), /LLM_API_KEY/);
+});
+
+test('niche configs are validated and generalize beyond board games', () => {
+  assert.equal(loadNiche('boardgames').viralTarget.views, 100_000);
+  const custom = normalizeNiche({ id: 'chess', name: 'Chess', audience: 'Club players', viralTarget: { views: 5 } });
+  assert.deepEqual(custom.viralTarget, { views: 5, likes: 20_000, shares: 20_000 });
+  assert.throws(() => normalizeNiche({ id: 'x' }), /missing "name"/);
+  assert.throws(() => loadNiche('nope'), /Unknown niche/);
+  assert.deepEqual(parseJsonResponse('noise {"a":1} trailing'), { a: 1 });
+});
