@@ -154,6 +154,17 @@ test('LLM client speaks OpenAI-compatible and Anthropic APIs and retries on 429'
   assert.equal(requests[2].headers['x-api-key'], 'k');
 
   assert.throws(() => createLlmClient(loadLlmConfig({})), /LLM_API_KEY/);
+
+  let quotaCalls = 0;
+  const broke = createLlmClient(loadLlmConfig({ LLM_API_KEY: 'k', LLM_MODEL: 'm' }), {
+    fetchImpl: async () => {
+      quotaCalls += 1;
+      return new Response('{"error":{"type":"insufficient_quota"}}', { status: 429 });
+    },
+    retryBaseMs: 1,
+  });
+  await assert.rejects(broke.complete({ agent: 'generator', system: 's', user: 'u', maxTokens: 5 }), /insufficient_quota/);
+  assert.equal(quotaCalls, 1);
 });
 
 test('niche configs are validated and generalize beyond board games', () => {

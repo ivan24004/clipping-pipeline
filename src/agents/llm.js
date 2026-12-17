@@ -76,6 +76,8 @@ async function postJson(url, headers, body, fetchImpl) {
   if (!res.ok) {
     const err = new Error(`LLM request failed (${res.status}): ${text.slice(0, 500)}`);
     err.status = res.status;
+    // An exhausted balance also comes back as 429 but will not recover on retry.
+    err.fatal = /insufficient_quota|credit_balance/.test(text);
     throw err;
   }
   return JSON.parse(text);
@@ -124,7 +126,7 @@ export function createLlmClient(config, { fetchImpl = globalThis.fetch, maxRetri
           return await callOnce(request);
         } catch (err) {
           lastErr = err;
-          const retryable = !err.status || err.status === 429 || err.status >= 500;
+          const retryable = !err.fatal && (!err.status || err.status === 429 || err.status >= 500);
           if (!retryable || attempt === maxRetries) break;
           await new Promise((r) => setTimeout(r, retryBaseMs * 2 ** attempt));
         }
