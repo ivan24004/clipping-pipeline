@@ -152,6 +152,9 @@ test('scene lookup keeps a web-searched scene only when its link came back from 
   assert.deepEqual(ok.match.queries, ['clue wadsworth explain']);
 
   assert.equal(await match(body, ['https://example.com/other']), null);
+  // Paths and query values are case-sensitive: a different video id is a different page.
+  assert.equal(await match({ ...body, clip: { ...found, sourceUrl: 'https://youtube.com/watch?v=abcDEF' } }, ['https://youtube.com/watch?v=ABCdef']), null);
+  assert.ok(await match({ ...body, clip: { ...found, sourceUrl: 'https://YouTube.com/watch?v=abcDEF' } }, ['https://www.youtube.com/watch?v=abcDEF']));
   assert.equal(await match({ ...body, clip: { ...found, sourceUrl: null } }, ['https://example.com/clue']), null);
   assert.equal(await match({ ...body, clip: { source: 'Clue', type: 'movie' } }, ['https://example.com/clue']), null);
   assert.equal(await match({ found: false, note: 'n', clip: null, music: null }, []), null);
