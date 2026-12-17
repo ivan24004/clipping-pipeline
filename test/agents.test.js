@@ -62,6 +62,17 @@ test('generator drops duplicates and malformed ideas, then tops up', async () =>
   assert.equal(ideas[1].clip.type, 'unknown');
 });
 
+test('generator keeps non-Latin overlay text', async () => {
+  const llm = {
+    async complete() {
+      const ideas = ['負けた時の顔', 'ルールを読まない友達'].map((overlayText) => ({ title: 't', overlayText, clip: { source: 'Clue', type: 'movie', scene: 's' } }));
+      return { text: JSON.stringify({ ideas }), usage: {} };
+    },
+  };
+  const ideas = await generateIdeas({ llm, niche: loadNiche('boardgames'), round: 1, count: 2 });
+  assert.equal(ideas.length, 2);
+});
+
 test('evaluator ignores unknown and duplicate ids, clamps scores, and retries on bad JSON', async () => {
   const ideas = [1, 2, 3].map((n) => ({ id: `r1-00${n}`, title: `t${n}`, overlayText: `o${n}`, clip: { source: 's', type: 'tv', scene: 'x' } }));
   let call = 0;

@@ -3,7 +3,7 @@ import { generatorPrompt } from './prompts.js';
 
 const CLIP_TYPES = new Set(['movie', 'tv', 'stream']);
 
-export const ideaKey = (idea) => String(idea.overlayText || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export const ideaKey = (idea) => String(idea.overlayText || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 function cleanIdea(raw) {
   if (!raw || typeof raw !== 'object') return null;
