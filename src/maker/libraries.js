@@ -104,7 +104,9 @@ export function cuesToCaptions(text) {
     const lines = block.split('\n');
     const at = lines.findIndex((line) => line.includes('-->'));
     const times = at === -1 ? null : /([\d:.,]+)\s*-->\s*([\d:.,]+)/.exec(lines[at]);
-    const words = lines.slice(at + 1).join(' ').replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|nbsp|lrm|rlm);/g, (e) => ESCAPES[e]).trim();
+    const spoken = lines.slice(at + 1).join(' ').replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|nbsp|lrm|rlm);/g, (e) => ESCAPES[e]).trim();
+    // Stage directions (a cue all in capitals) and speaker labels (a leading name in capitals) are not dialogue.
+    const words = /^[^a-z]*[A-Z][^a-z]*\s[^a-z]*$/.test(spoken) ? '' : spoken.replace(/^[A-Z]{3,}\s+(?=.*[a-z])/, '');
     if (!times || !words) continue;
     const start = seconds(times[1]);
     events.push({ tStartMs: Math.round(start * 1000), dDurationMs: Math.round((seconds(times[2]) - start) * 1000), segs: [{ utf8: words }] });

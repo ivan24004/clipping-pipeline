@@ -258,6 +258,7 @@ test('GIF libraries: results are parsed and the pick must name the show', () => 
 });
 
 test('clip.cafe: the clip must be from the right title and contain the quoted line', async () => {
+  assert.deepEqual(cuesToCaptions('WEBVTT\n\n00:01.000 --> 00:02.000\nELROND I led Isildur\n\n00:03.000 --> 00:04.000\nVOICE OF THE RING WHISPERS\n\n00:05.000 --> 00:06.000\nNO\n').events.map((e) => e.segs[0].utf8), ['I led Isildur', 'NO']);
   assert.equal(cuesToCaptions('1\n00:00:01,000 --> 00:00:02,000\n<i>You &amp; me</i>\n').events[0].segs[0].utf8, 'You & me');
   assert.deepEqual(cuesToCaptions('WEBVTT\n\n00:00:01.500 --> 00:00:03.500\nThe limit does\nnot exist\n'), { events: [{ tStartMs: 1500, dDurationMs: 2000, segs: [{ utf8: 'The limit does not exist' }] }] });
   const page = (file) => `"name": "Clip", "contentUrl": "https://clip.cafe/videos/${file}.mp4" "contentUrl": "https://clip.cafe/vtt/${file}-en.vtt"`;
