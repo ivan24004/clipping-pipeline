@@ -4,7 +4,7 @@ import { generatorPrompt } from './prompts.js';
 const CLIP_TYPES = new Set(['movie', 'tv', 'stream']);
 
 // Scene descriptions that leave the choice of footage to the editor are not named scenes.
-const VAGUE_SCENE = /\b(any|some) (episode|scene|moment|clip)\b|\bfind (a|an|the) |\b(a|an|any|the) (scene|episode|moment|clip) (where|in which|when|featuring)\b|\beditor (chooses|picks|can)\b|\bpick (a|an|the|one) /i;
+const VAGUE_SCENE = /\b(any|some) (episode|scene|moment|clip)\b|\bfind (a|an|the|any|one) (scene|episode|moment|clip)\b|\b(a|an|any|the) (scene|episode|moment|clip) (where|in which|when|featuring)\b|\beditor (chooses|picks|can)\b|\bpick (a|an|the|any|one) (scene|episode|moment|clip)\b/i;
 
 export const ideaKey = (idea) => String(idea.overlayText || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 

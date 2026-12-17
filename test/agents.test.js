@@ -55,6 +55,7 @@ test('generator drops duplicates, vague scenes, and ideas without a real song, t
             { title: 'd', overlayText: 'Already seen', clip: { source: 'Clue', type: 'movie', scene }, music },
             { title: 'e', overlayText: 'Vague scene', clip: { source: 'Clue', type: 'movie', scene: 'Find a scene where someone argues' }, music },
             { title: 'f', overlayText: 'Editor decides', clip: { source: 'Clue', type: 'movie', scene: 'Any episode with a game night' }, music },
+            { title: 'ok', overlayText: 'Choosing poorly', clip: { source: 'Indiana Jones and the Last Crusade', type: 'movie', scene: 'Donovan lets Elsa pick a grail, drinks, and ages to dust; they never find the real cup' }, music },
             { title: 'f2', overlayText: 'Unnamed episode', clip: { source: 'Clue', type: 'tv', scene: 'the episode where Leslie is overwhelmed' }, music },
             { title: 'g', overlayText: 'Mood only music', clip: { source: 'Clue', type: 'movie', scene }, music: 'tense strings' },
             { title: 'h', overlayText: 'No artist', clip: { source: 'Clue', type: 'movie', scene }, music: { track: 'Song' } },
@@ -67,7 +68,8 @@ test('generator drops duplicates, vague scenes, and ideas without a real song, t
   assert.equal(ideas.length, 4);
   assert.deepEqual(ideas.map((i) => i.id), ['r1-001', 'r1-002', 'r1-003', 'r1-004']);
   assert.equal(ideas[0].overlayText, 'Same text');
-  assert.equal(ideas[1].clip.type, 'unknown');
+  assert.equal(ideas[1].overlayText, 'Choosing poorly');
+  assert.equal(ideas[2].clip.type, 'unknown');
   assert.deepEqual(ideas[0].music, { track: 'Yakety Sax', artist: 'Boots Randolph', version: 'original' });
 });
 
